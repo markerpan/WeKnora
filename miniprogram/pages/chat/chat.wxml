@@ -125,17 +125,19 @@
         </view>
         <view
           class="copy-row {{item.isUser ? 'copy-row-right' : 'copy-row-left'}}"
-          bindtap="copyMessage"
-          data-id="{{item.id}}"
         >
-          <view class="copy-icon"></view>
+          <view class="action-btn" catchtap="copyMessage" data-id="{{item.id}}">
+            <view class="copy-icon"></view>
+          </view>
+          <view
+            wx:if="{{!item.isUser}}"
+            class="action-btn resend-btn"
+            catchtap="resendMessage"
+            data-id="{{item.id}}"
+          >
+            <view class="resend-icon"></view>
+          </view>
         </view>
-        <button
-          wx:if="{{item.error && !item.isUser}}"
-          class="retry-button"
-          size="mini"
-          bindtap="retry"
-        >{{retryText}}</button>
       </view>
     </view>
   </scroll-view>

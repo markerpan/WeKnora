@@ -410,7 +410,25 @@
 .copy-row {
   position: relative;
   display: flex;
+  align-items: center;
+  gap: 12rpx;
   margin-top: 10rpx;
+}
+
+.action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6rpx;
+}
+
+.resend-icon {
+  width: 28rpx;
+  height: 28rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNzM3MzczIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTIwLjUgMTJhOC41IDguNSAwIDEgMS0yLjQ5LTYuMDEiLz48cG9seWxpbmUgcG9pbnRzPSIyMC41IDMuNSAyMC41IDkgMTUgOSIvPjwvc3ZnPg==");
 }
 
 .copy-row-right {
@@ -435,14 +453,6 @@
 
 .copy-row-left .copy-icon {
   background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3QgeD0iNyIgeT0iMyIgd2lkdGg9IjEyIiBoZWlnaHQ9IjEyIiByeD0iMi41IiBmaWxsPSJub25lIiBzdHJva2U9IiM3MzczNzMiIHN0cm9rZS13aWR0aD0iMiIvPjxyZWN0IHg9IjMiIHk9IjciIHdpZHRoPSIxMiIgaGVpZ2h0PSIxMiIgcng9IjIuNSIgZmlsbD0iIzczNzM3MyIvPjwvc3ZnPg==");
-}
-
-.retry-button {
-  display: inline-block;
-  margin: 16rpx 0 0;
-  background: #ffffff;
-  color: #b42318;
-  border: 1rpx solid #f0b4b4;
 }
 
 .image-strip {

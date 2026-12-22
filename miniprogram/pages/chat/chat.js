@@ -60,7 +60,6 @@ function buildViewModel() {
     newChatEntry: messages.newChatEntry,
     rename: messages.rename,
     delete: messages.delete,
-    retryText: messages.retryText,
     generatingText: messages.generatingText,
     stopText: messages.stopText,
     noMessages: messages.noMessages,
@@ -212,7 +211,6 @@ Page({
     answerLabel: "回答",
     historyText: "历史会话",
     newChatText: "新会话",
-    retryText: "重试",
     generatingText: "正在思考…",
     stopText: "停止",
     noMessages: "还没有对话记录，输入问题开始提问。",
@@ -614,7 +612,14 @@ Page({
   },
 
   exitBatchMode() {
-    this.setData({ batchMode: false, batchSelected: [] });
+    // 退出多选时同步清掉列表项的 selected，否则 history-item 的选中底色会残留。
+    const sessions = this.data.sessions.map((item) => ({ ...item, selected: false }));
+    this.setData({
+      batchMode: false,
+      batchSelected: [],
+      sessions,
+      sessionGroups: buildSessionGroups(sessions)
+    });
   },
 
   toggleBatchSelect(event) {
@@ -665,7 +670,9 @@ Page({
         if (!res.confirm) return;
         try {
           await batchDeleteSessions(ids);
-          const sessions = this.data.sessions.filter((item) => !ids.includes(item.id));
+          const sessions = this.data.sessions
+            .filter((item) => !ids.includes(item.id))
+            .map((item) => ({ ...item, selected: false }));
           this.setData({
             sessions,
             sessionGroups: buildSessionGroups(sessions),
@@ -1068,20 +1075,28 @@ Page({
     await this.sendMessage(query);
   },
 
-  async retry() {
-    const query = this.data.lastQuery;
-    if (!query || this.data.loading) {
+  // 复制按钮旁的刷新图标：把该回答对应的原始问题重新发送一遍（追加新一轮问答）。
+  async resendMessage(event) {
+    if (this.data.loading || this.data.streaming) {
       return;
     }
-
+    const id = event.currentTarget.dataset.id;
     const current = Array.isArray(this.data.messages) ? this.data.messages : [];
-    const messages = [...current];
-    const last = messages[messages.length - 1];
-    if (last && last.error) {
-      messages.pop();
-      this.setData({ messages });
+    const index = current.findIndex((item) => item.id === id);
+    if (index < 0) {
+      return;
     }
-    await this.sendMessage(query, { retry: true });
+    let query = "";
+    for (let i = index - 1; i >= 0; i -= 1) {
+      if (current[i] && current[i].isUser) {
+        query = String(current[i].content || "").trim();
+        break;
+      }
+    }
+    if (!query) {
+      return;
+    }
+    await this.sendMessage(query, { resend: true });
   },
 
   async sendMessage(query, options = {}) {
@@ -1101,34 +1116,34 @@ Page({
     }
 
     const settings = getSettings();
-    const pendingImages = options.retry ? [] : this.data.images;
+    // 重新发送时不使用、也不清空输入框里尚未发送的图片。
+    const pendingImages = options.resend ? [] : this.data.images;
 
     this.setData({
-      query: options.retry ? this.data.query : "",
+      query: options.resend ? this.data.query : "",
       canSend: false,
       loading: true,
       streaming: true,
       stickToBottom: true,
       lastQuery: query,
-      images: []
+      images: options.resend ? this.data.images : []
     });
 
     let userMessageId = "";
     let assistantMessageId = "";
 
-    if (!options.retry) {
-      userMessageId = this.appendMessage({
-        role: "user",
-        isUser: true,
-        content: query,
-        error: false,
-        pending: false,
-        imageList: pendingImages.map((img) => ({
-          handle: "",
-          localPath: (img && img.data) || ""
-        }))
-      });
-    }
+    // 无论普通发送还是重新发送，都先显示用户问题，保证与后面的回答配对。
+    userMessageId = this.appendMessage({
+      role: "user",
+      isUser: true,
+      content: query,
+      error: false,
+      pending: false,
+      imageList: pendingImages.map((img) => ({
+        handle: "",
+        localPath: (img && img.data) || ""
+      }))
+    });
 
     assistantMessageId = this.appendMessage({
       role: "assistant",
@@ -1140,7 +1155,7 @@ Page({
     this.assistantMessageId = assistantMessageId;
 
     let answer = "";
-    let streamFailed = false;
+    let streamError = "";
 
     try {
       const sessionId = await this.ensureSession();
@@ -1156,8 +1171,10 @@ Page({
           this.assistantMessageId = extracted.assistantId;
         }
         if (extracted.kind === "error") {
-          streamFailed = true;
-          throw new Error(extracted.content);
+          // 不在流回调里抛异常（同步回调抛出的错误传不回 sendMessage 的 catch），
+          // 先记下后端返回的错误信息，流结束后展示给用户。
+          streamError = String(extracted.content || "").trim();
+          return;
         }
         // 仅累积最终答案；思考过程与工具步骤不在小程序展示。
         if (extracted.kind === "answer" && extracted.content) {
@@ -1196,11 +1213,20 @@ Page({
         answer = typeof rawResponse === "string" ? rawResponse : "";
       }
 
-      this.updateMessage(assistantMessageId, {
-        content: answer || t("answerFailed"),
-        pending: false,
-        error: !answer
-      });
+      if (streamError) {
+        const content = answer.trim() ? `${answer}\n\n${streamError}` : streamError;
+        this.updateMessage(assistantMessageId, {
+          content,
+          pending: false,
+          error: true
+        });
+      } else {
+        this.updateMessage(assistantMessageId, {
+          content: answer || t("answerFailed"),
+          pending: false,
+          error: !answer
+        });
+      }
     } catch (error) {
       if (this.aborted) {
         this.updateMessage(assistantMessageId, {
@@ -1209,11 +1235,14 @@ Page({
           error: false
         });
       } else {
-        streamFailed = true;
+        // 优先展示后端错误信息；没有时再退回请求层错误或通用文案。
         const message =
-          (error && error.message) || t("answerFailed");
+          streamError || (error && error.message) || t("answerFailed");
+        const content = answer.trim() && !answer.includes(message)
+          ? `${answer}\n\n${message}`
+          : message;
         this.updateMessage(assistantMessageId, {
-          content: message,
+          content,
           pending: false,
           error: true
         });
