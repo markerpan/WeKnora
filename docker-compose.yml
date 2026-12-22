@@ -42,6 +42,8 @@ services:
       args:
         - APK_MIRROR_ARG=${APK_MIRROR_ARG:-}
         - WITH_ANYDOC=${WITH_ANYDOC:-1}
+        - NPM_REGISTRY=${NPM_REGISTRY:-}
+        - RUSTUP_DIST_SERVER=${RUSTUP_DIST_SERVER:-}
         # Build metadata shown on the system-info page. start_all.sh injects
         # these from git and the VERSION file; with a plain `docker compose
         # build` leave them unset (version falls back to the VERSION file,
@@ -59,7 +61,7 @@ services:
       # Docker 沙箱默认关闭（见 WEKNORA_SANDBOX_DOCKER_ENABLED）。需要本机 daemon 时
       # 同时设 true 并挂载实际 socket——这等同宿主机 root，仅私有化单机。
       # 入口脚本会按 socket GID 把 appuser 加入对应组（compose group_add 在 gosu 后无效）。
-      # - /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/docker.sock:/var/run/docker.sock
       # Optional: declarative built-in models. Copy config/builtin_models.yaml.example
       # to config/builtin_models.yaml, edit it for your deployment, then
       # uncomment the line below. See website-docs/03-features/06-models.md.
@@ -431,6 +433,31 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  # BFF 中间服务：小程序经此服务换 openid、签外部用户 Token 并代理 SSE 到 app。
+  # 服务端密钥（空间 API Key / HMAC 密钥 / 微信 AppSecret）只存在本服务环境变量。
+  bff:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.bff
+    container_name: WeKnora-bff
+    ports:
+      - "${BFF_PORT:-8090}:8090"
+    env_file:
+      - .env
+    environment:
+      - BFF_LISTEN_ADDR=:8090
+      - WEKNORA_BACKEND_URL=http://app:8080
+      # 以下密钥经 env_file(.env) 注入；不在此用 ${...} 插值，避免被系统环境变量覆盖。
+      - BFF_TENANT_ID=${BFF_TENANT_ID:-10000}
+      - BFF_TOKEN_TTL_HOURS=${BFF_TOKEN_TTL_HOURS:-24}
+      - TZ=${TZ:-Asia/Shanghai}
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - WeKnora-network
+    restart: unless-stopped
+
   # Sandbox 镜像：仅用于 build/pull，非常驻。Docker 沙箱默认关闭，需
   # WEKNORA_SANDBOX_DOCKER_ENABLED=true 并挂载 docker.sock 后，app 才会按会话创建容器。
   sandbox:
@@ -604,6 +631,7 @@ services:
     security_opt: [no-new-privileges:true]
     volumes:
       - docreader-auth:/run/docreader-auth
+      - ./docreader/init_token.py:/app/docreader/init_token.py:ro   # 临时：旧镜像缺此文件，挂入补全
 
   # OpenDataLoader hybrid backend (optional). Default --no-ocr (no EasyOCR/libGL).
   # Local build only — not published to Docker Hub; use --profile odl-hybrid --build.
@@ -627,6 +655,9 @@ services:
   postgres:
     image: paradedb/paradedb:v0.25.11-pg17
     container_name: WeKnora-postgres
+    ports:
+      # 仅绑定回环地址，供本机 DBeaver 等客户端访问；如需局域网访问改为 0.0.0.0
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     environment:
       - POSTGRES_USER=${DB_USER}
       - POSTGRES_PASSWORD=${DB_PASSWORD}

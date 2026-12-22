@@ -63,10 +63,12 @@ textarea {
 
 button {
   margin-top: 24rpx;
+  padding: 0 24rpx;
   border-radius: 18rpx;
   background: #07c05f;
   color: #ffffff;
   font-weight: 700;
+  line-height: 1.4;
 }
 
 button[disabled] {

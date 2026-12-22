@@ -47,3 +47,27 @@ outgoing:
   pool_connections: 100
   pool_maxsize: 20
   enable_http2: true
+
+engines:
+  - name: baidu
+    engine: baidu
+    shortcut: bd
+    disabled: true
+    baidu_category: general
+  - name: sogou
+    engine: sogou
+    shortcut: sg
+    disabled: true
+  - name: 360search
+    engine: 360search
+    shortcut: 360
+    disabled: false
+  - name: quark
+    engine: quark
+    shortcut: qk
+    disabled: true
+    quark_category: general
+  - name: duckduckgo
+    engine: duckduckgo
+    shortcut: ddg
+    disabled: true

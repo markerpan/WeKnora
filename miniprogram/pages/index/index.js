@@ -1,5 +1,5 @@
-const { getSettings, saveSettings } = require("../../utils/config");
-const { createKnowledgeFromURL, listKnowledgeBases } = require("../../utils/request");
+const { getSettings, saveSettings, isLoggedIn } = require("../../utils/config");
+const { createKnowledgeFromURL, listKnowledgeBases, ensureLogin, requireLogin } = require("../../utils/request");
 const { applyNavTitle, applyTabBar, getMessages, t } = require("../../utils/i18n");
 
 function normalizeKnowledgeBases(response) {
@@ -38,15 +38,15 @@ function buildViewModel() {
 Page({
   data: {
     texts: {},
-    knowledgeTitle: "WeKnora 知识库",
+    knowledgeTitle: "ELara 知识库",
     knowledgeSubtitle: "在微信中选择知识库，导入网页或提问。",
-    needsSettingsText: "请先配置 WeKnora API 地址和 API Key，再加载知识库。",
+    needsSettingsText: "请先配置 ELara API 地址和 API Key，再加载知识库。",
     openSettingsText: "打开设置",
     knowledgeBaseLabel: "知识库",
     tapToSelectText: "点击选择",
     refreshText: "刷新知识库列表",
     urlLabel: "网页链接",
-    urlPlaceholder: "https://github.com/Tencent/WeKnora",
+    urlPlaceholder: "https://github.com/Lecpai/ELara",
     importUrlText: "导入链接",
     displayKnowledgeBaseName: "点击选择",
     importing: false,
@@ -92,16 +92,12 @@ Page({
       this.applyI18n();
 
       const settings = getSettings();
-      const needsSettings = !settings.baseUrl || !settings.apiKey;
-      const patch = { needsSettings };
+      const patch = { needsSettings: false };
       if (settings.selectedKnowledgeBaseId) {
         patch.selectedKnowledgeBaseId = settings.selectedKnowledgeBaseId;
       }
       this.setData(patch);
 
-      if (needsSettings) {
-        return;
-      }
       this.loadKnowledgeBases();
     } catch (error) {
       this.setData({
@@ -142,14 +138,21 @@ Page({
   },
 
   async loadKnowledgeBases() {
-    const settings = getSettings();
-    if (!settings.baseUrl || !settings.apiKey) {
-      this.setData({ needsSettings: true });
+    this.setData({ loading: true, statusMessage: "" });
+    // 未登录不强制拉取知识库，留空即可，避免一进页面就弹登录。
+    if (!isLoggedIn()) {
+      this.setData({
+        knowledgeBases: [],
+        knowledgeBaseNames: [],
+        selectedIndex: 0,
+        selectedKnowledgeBaseId: "",
+        selectedKnowledgeBaseName: "",
+        loading: false
+      });
       return;
     }
-
-    this.setData({ loading: true, statusMessage: "" });
     try {
+      await ensureLogin();
       const response = await listKnowledgeBases();
       const knowledgeBases = normalizeKnowledgeBases(response);
       const knowledgeBaseNames = knowledgeBases.map((item) => item.name || item.id);
@@ -188,6 +191,9 @@ Page({
   },
 
   async importURL() {
+    if (!requireLogin()) {
+      return;
+    }
     this.setData({ importing: true });
     try {
       await createKnowledgeFromURL(this.data.selectedKnowledgeBaseId, this.data.url.trim());

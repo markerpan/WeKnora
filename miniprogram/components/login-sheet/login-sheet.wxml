@@ -1,0 +1,68 @@
+<view wx:if="{{visible}}" class="sheet-mask {{entered ? 'entered' : ''}}" bindtap="onDeny">
+  <view class="sheet-panel {{entered ? 'entered' : ''}}" catchtap="stopPropagation">
+    <!-- 品牌行 -->
+    <view class="brand-row">
+      <image class="brand-logo" src="/assets/logo/elara-logo.png" mode="aspectFit" />
+      <text class="brand-name">{{appName}}</text>
+    </view>
+
+    <!-- 一键授权（手机号）模式 -->
+    <block wx:if="{{mode === 'quick'}}">
+      <view class="sheet-title">{{applyPhoneTitle}}</view>
+      <view class="sheet-desc">{{applyPhoneDesc}}</view>
+
+      <button
+        class="phone-btn"
+        open-type="getPhoneNumber"
+        bindgetphonenumber="onQuickLogin"
+      >
+        <view class="phone-number">{{maskedPhone || quickLogin}}</view>
+        <view class="phone-sub">{{bindPhoneLabel}}</view>
+      </button>
+
+      <view class="deny-btn" bindtap="onDeny">{{denyBtn}}</view>
+      <view class="other-link" bindtap="onSwitchSms">{{otherPhone}}</view>
+    </block>
+
+    <!-- 手机号验证码模式（mock） -->
+    <block wx:else>
+      <view class="field">
+        <input
+          class="input"
+          type="number"
+          value="{{phone}}"
+          placeholder="{{phonePlaceholder}}"
+          bindinput="onPhoneInput"
+          maxlength="11"
+        />
+      </view>
+      <view class="field code-field">
+        <input
+          class="input"
+          type="number"
+          value="{{code}}"
+          placeholder="{{codePlaceholder}}"
+          bindinput="onCodeInput"
+          maxlength="6"
+        />
+        <view class="code-btn {{countdown > 0 ? 'code-btn-disabled' : ''}}" bindtap="onGetCode">
+          {{countdown > 0 ? countdown + 's' : getCode}}
+        </view>
+      </view>
+      <button class="btn-primary" bindtap="onSmsLogin">{{smsLoginBtn}}</button>
+      <view class="other-link" bindtap="onSwitchQuick">{{backOther}}</view>
+    </block>
+
+    <!-- 协议勾选 -->
+    <view class="agreement" bindtap="onToggleAgree">
+      <view class="checkbox {{agreed ? 'checked' : ''}}"></view>
+      <view class="agree-text">
+        <text>{{agreePrefix}}</text>
+        <text class="link" catchtap="openService">{{serviceAgreement}}</text>
+        <text> 和 </text>
+        <text class="link" catchtap="openPrivacy">{{privacyPolicy}}</text>
+        <text>{{agreeSuffix}}</text>
+      </view>
+    </view>
+  </view>
+</view>

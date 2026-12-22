@@ -1,0 +1,4 @@
+<view class="agreement-page">
+  <view class="agreement-title">{{title}}</view>
+  <view class="paragraph" wx:for="{{paragraphs}}" wx:key="index">{{item}}</view>
+</view>

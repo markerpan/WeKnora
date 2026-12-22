@@ -17,6 +17,14 @@ RUN if [ -n "$APK_MIRROR_ARG" ]; then \
     rm -rf /var/lib/apt/lists/*
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
 ENV PATH=/usr/local/cargo/bin:$PATH
+ARG NPM_REGISTRY=
+ENV NPM_CONFIG_REGISTRY=${NPM_REGISTRY}
+ARG RUSTUP_DIST_SERVER=
+ENV RUSTUP_DIST_SERVER=${RUSTUP_DIST_SERVER} \
+    RUSTUP_UPDATE_ROOT=${RUSTUP_DIST_SERVER}/rustup
+ENV CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    CARGO_SOURCE_CRATES_IO_REPLACE_WITH=rsproxy \
+    CARGO_SOURCE_RSPROXY_REGISTRY=sparse+https://rsproxy.cn/index/
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 COPY scripts/build_browserskill.sh scripts/browserskill-release.json ./scripts/
 ARG TARGETOS
@@ -74,13 +82,21 @@ ENV BUILD_TIME=${BUILD_TIME_ARG}
 # engine; pass WITH_ANYDOC=0 to skip the Rust toolchain (~few minutes and
 # ~1 GB of build-stage layers).
 ARG WITH_ANYDOC=1
+ARG RUSTUP_DIST_SERVER=
 ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
 ENV PATH=/usr/local/cargo/bin:$PATH
+ENV RUSTUP_DIST_SERVER=${RUSTUP_DIST_SERVER} \
+    RUSTUP_UPDATE_ROOT=${RUSTUP_DIST_SERVER}/rustup \
+    CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    CARGO_SOURCE_CRATES_IO_REPLACE_WITH=rsproxy \
+    CARGO_SOURCE_RSPROXY_REGISTRY=sparse+https://rsproxy.cn/index/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     if [ "$WITH_ANYDOC" = "1" ]; then \
-        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain stable && \
+        curl --proto '=https' --tlsv1.2 -fsSL "${RUSTUP_DIST_SERVER}/rustup/dist/x86_64-unknown-linux-gnu/rustup-init" -o /tmp/rustup-init && \
+        chmod +x /tmp/rustup-init && \
+        /tmp/rustup-init -y --profile minimal --default-toolchain stable && \
+        rm -f /tmp/rustup-init && \
         ./scripts/build-anydoc-lib.sh; \
     fi
 
@@ -102,45 +118,15 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 RUN --mount=type=cache,target=/go/pkg/mod cp -r /go/pkg/mod/github.com/yanyiwu/ /app/yanyiwu/
 
 # Final stage
-FROM debian:12.12-slim
+# Final stage: reuse the 1216 image as base. It already ships the runtime deps (python3/node/uv/ffmpeg/qpdf/psql/libsqlite3) and the browserskill 0.6.0 artifacts; building from a slim base needs apt/uv/npm downloads unreachable on this network.
+FROM wechatopenai/weknora-app:1216
 
 WORKDIR /app
 
 ARG APK_MIRROR_ARG
 
-# Pairing derives the gateway URL from the user's page origin by default.
 ENV BROWSERSKILL_BINARY=/opt/weknora/browserskill/bsk \
     BROWSERSKILL_EXTENSION_PATH=/opt/weknora/browserskill/browser-skill-weknora-0.6.0.zip
-COPY --from=browserskill /opt/weknora/browserskill /opt/weknora/browserskill
-
-# Create a non-root user first
-RUN useradd -m -s /bin/bash appuser
-
-# First, install ca-certificates without mirror to ensure HTTPS works
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
-
-# Then switch to mirror if specified and install other packages
-RUN if [ -n "$APK_MIRROR_ARG" ]; then \
-        sed -i "s@deb.debian.org@${APK_MIRROR_ARG}@g" /etc/apt/sources.list.d/debian.sources; \
-    fi && \
-    apt-get update && \
-    apt-get install -y --no-install-recommends \
-        build-essential postgresql-client default-mysql-client tzdata sed curl bash vim wget \
-        libsqlite3-0 \
-        python3 python3-pip python3-dev libffi-dev libssl-dev \
-        nodejs npm \
-        gosu \
-        ffmpeg qpdf && \
-    python3 -m pip install --break-system-packages --upgrade pip setuptools wheel && \
-    mkdir -p /home/appuser/.local/bin && \
-    curl -LsSf https://astral.sh/uv/install.sh | CARGO_HOME=/home/appuser/.cargo UV_INSTALL_DIR=/home/appuser/.local/bin sh && \
-    chown -R appuser:appuser /home/appuser && \
-    ln -sf /home/appuser/.local/bin/uvx /usr/local/bin/uvx && \
-    chmod +x /usr/local/bin/uvx && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
 
 # Create data directories and set permissions
 RUN mkdir -p /data/files && \

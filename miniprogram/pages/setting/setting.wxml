@@ -1,0 +1,35 @@
+<view class="setting-page">
+  <!-- 资料卡片：头像 / 昵称 / 脱敏手机号 -->
+  <view class="card profile-card">
+    <button class="avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+      <image class="avatar" src="{{avatar || '/assets/avatar/default.png'}}" mode="aspectFill" />
+    </button>
+    <view class="profile-info">
+      <view class="profile-sub">{{phone}}</view>
+    </view>
+  </view>
+
+  <view class="card">
+    <view class="row">
+      <text class="row-label">{{settingLanguage}}</text>
+    </view>
+    <radio-group class="lang-group" bindchange="onLanguageChange">
+      <label class="lang-option" wx:for="{{languageLabels}}" wx:key="*this">
+        <radio value="{{index}}" checked="{{languageIndex === index}}" color="#e5484d" />
+        <text class="lang-option-text">{{item}}</text>
+      </label>
+    </radio-group>
+    <view class="row link-row" bindtap="openService">
+      <text class="row-label">{{settingService}}</text>
+      <text class="row-arrow">›</text>
+    </view>
+    <view class="row link-row" bindtap="openPrivacy">
+      <text class="row-label">{{settingPrivacy}}</text>
+      <text class="row-arrow">›</text>
+    </view>
+  </view>
+
+  <view class="card logout-card" wx:if="{{loggedIn}}">
+    <button class="logout-btn" bindtap="onLogout">{{logoutText}}</button>
+  </view>
+</view>

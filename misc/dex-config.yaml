@@ -9,9 +9,25 @@ staticClients:
     redirectURIs:
       - 'http://127.0.0.1:5173/api/v1/auth/oidc/callback'
       - 'http://127.0.0.1/api/v1/auth/oidc/callback'
+      - 'http://localhost:5173/api/v1/auth/oidc/callback'
+      - 'http://localhost/api/v1/auth/oidc/callback'
     name: 'WeKnora'
-    # add a "secret" field here
+    secret: 'weknora-dex-secret' # add a "secret" field here
 enablePasswordDB: true
+staticPasswords:
+
+  - email: "panxianmin@example.com"
+    username: "pannxianmin"
+    hash: '$2a$10$0FKf/7n03KKJ1aJQYlwPxO7URaMHiG4O549vU3SOo9KCAyD0m.oXi'
+    userID: "panxianmin"
+  - email: "xujuan@example.com"
+    username: "xujuan"
+    hash: '$2a$10$0FKf/7n03KKJ1aJQYlwPxO7URaMHiG4O549vU3SOo9KCAyD0m.oXi'
+    userID: "xujuan"
+  - email: "panxiaoman@example.com"
+    username: "panxiaoman"
+    hash: '$2a$10$0FKf/7n03KKJ1aJQYlwPxO7URaMHiG4O549vU3SOo9KCAyD0m.oXi'
+    userID: "panxiaoman"
 oauth2:
   responseTypes: 
     - code

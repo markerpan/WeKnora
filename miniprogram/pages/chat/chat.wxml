@@ -1,18 +1,177 @@
-<view class="page">
-  <view class="card">
-    <view class="title">{{chatTitle}}</view>
-    <view class="muted">{{chatSubtitle}}</view>
-
-    <view class="field">
-      <text class="label">{{questionLabel}}</text>
-      <textarea value="{{query}}" placeholder="{{questionPlaceholder}}" bindinput="onQueryInput" />
+<view class="page chat-page">
+  <view class="chat-header">
+    <view class="header-side" bindtap="toggleHistory">
+      <view class="icon icon-history"></view>
+      <text class="header-label">{{historyEntry}}</text>
     </view>
-
-    <button bindtap="ask" loading="{{loading}}" disabled="{{!query}}">{{askText}}</button>
+    <view class="header-title">{{currentTitle}}</view>
+    <view class="header-side" bindtap="newChat">
+      <view class="icon icon-plus"></view>
+      <text class="header-label">{{newChatEntry}}</text>
+    </view>
   </view>
 
-  <view class="card answer-card" wx:if="{{displayAnswer}}">
-    <view class="label">{{answerLabel}}</view>
-    <view class="answer">{{displayAnswer}}</view>
+  <view wx:if="{{historyOpen}}" class="history-mask" bindtap="closeHistory">
+    <view class="history-panel" catchtap="noop">
+      <view wx:if="{{!sessionGroups.length}}" class="history-empty">{{sessionsEmpty}}</view>
+      <block wx:for="{{sessionGroups}}" wx:key="key" class="history-group">
+        <view class="history-group-title">{{item.label}}</view>
+        <view wx:for="{{item.items}}" wx:for-item="session" wx:key="id" class="history-item {{session.selected ? 'selected' : ''}}">
+          <view wx:if="{{batchMode}}" class="history-checkbox {{session.selected ? 'checked' : ''}}" catchtap="toggleBatchSelect" data-id="{{session.id}}">
+            <text wx:if="{{session.selected}}" class="checkbox-check">✓</text>
+          </view>
+          <view class="history-main" catchtap="onHistoryItemTap" data-id="{{session.id}}">
+            <view wx:if="{{!batchMode}}" class="icon icon-chat"></view>
+            <text class="history-title">{{session.title}}</text>
+          </view>
+          <view wx:if="{{!batchMode}}" class="history-more" catchtap="onToggleMenu" data-id="{{session.id}}">
+            <view class="icon icon-more"></view>
+          </view>
+          <view wx:if="{{!batchMode && activeMenuId === session.id}}" class="history-menu {{menuUp ? 'menu-up' : ''}}" style="{{menuStyle}}" catchtap="noop">
+            <view class="menu-item" catchtap="onMenuAction" data-id="{{session.id}}" data-action="{{session.isPinned ? 'unpin' : 'pin'}}">
+              <view class="icon {{session.isPinned ? 'icon-pin-on' : 'icon-pin'}}"></view>
+              <text class="menu-label">{{session.isPinned ? unpin : pin}}</text>
+            </view>
+            <view class="menu-item" catchtap="onMenuAction" data-id="{{session.id}}" data-action="rename">
+              <view class="icon icon-pencil"></view>
+              <text class="menu-label">{{renameSession}}</text>
+            </view>
+            <view class="menu-item" catchtap="onMenuAction" data-id="{{session.id}}" data-action="clearMessages">
+              <view class="icon icon-clear"></view>
+              <text class="menu-label">{{clearMessages}}</text>
+            </view>
+            <view class="menu-item" catchtap="onMenuAction" data-id="{{session.id}}" data-action="batchManage">
+              <view class="icon icon-queue"></view>
+              <text class="menu-label">{{batchManage}}</text>
+            </view>
+            <view class="menu-item danger" catchtap="onMenuAction" data-id="{{session.id}}" data-action="delete">
+              <view class="icon icon-trash"></view>
+              <text class="menu-label">{{deleteRecord}}</text>
+            </view>
+          </view>
+        </view>
+      </block>
+      <view wx:if="{{batchMode}}" class="batch-bar">
+        <view class="batch-bar-left" catchtap="toggleSelectAll">
+          <view class="history-checkbox {{batchSelected.length === sessions.length && sessions.length > 0 ? 'checked' : ''}}">
+            <text wx:if="{{batchSelected.length === sessions.length && sessions.length > 0}}" class="checkbox-check">✓</text>
+          </view>
+          <text class="batch-bar-label">{{batchSelectAll}}</text>
+        </view>
+        <view class="batch-bar-right">
+          <view class="batch-cancel" catchtap="exitBatchMode">{{batchCancel}}</view>
+          <view class="batch-delete" catchtap="batchDelete">{{batchDelete}}({{batchSelected.length}})</view>
+        </view>
+      </view>
+    </view>
   </view>
+
+  <scroll-view
+    class="message-scroll"
+    scroll-y
+    enhanced
+    show-scrollbar="{{false}}"
+    scroll-top="{{scrollTop}}"
+    scroll-with-animation
+    bindscroll="onMessageScroll"
+  >
+    <view wx:if="{{!messages.length && !loading}}" class="empty">{{noMessages}}</view>
+
+    <view
+      wx:for="{{messages}}"
+      wx:key="id"
+      id="{{item.id}}"
+      class="message-row {{item.isUser ? 'user' : 'assistant'}}"
+    >
+      <view class="bubble {{item.isUser ? 'user-bubble' : 'assistant-bubble'}} {{item.error ? 'error-bubble' : ''}}">
+        <rich-text
+          wx:if="{{!item.isUser && item.html}}"
+          class="message-content markdown-body"
+          nodes="{{item.html}}"
+          user-select="{{true}}"
+        ></rich-text>
+        <view wx:else class="message-content">
+          <text wx:if="{{item.content}}" user-select="{{true}}">{{item.content}}</text>
+          <view wx:elif="{{item.pending}}" class="loading-wrap">
+            <view class="loading-spinner"></view>
+            <text class="loading-text">{{generatingText}}</text>
+          </view>
+        </view>
+        <view
+          wx:if="{{item.imageList && item.imageList.length}}"
+          class="message-images"
+        >
+          <block wx:for="{{item.imageList}}" wx:for-item="img" wx:for-index="imgIdx" wx:key="index">
+            <image
+              wx:if="{{img.localPath && !img.failed}}"
+              class="message-img"
+              src="{{img.localPath}}"
+              mode="aspectFit"
+              bindtap="onPreviewImage"
+              binderror="onImageError"
+              data-url="{{img.localPath}}"
+              data-list="{{item.imageList}}"
+              data-row="{{index}}"
+              data-id="{{item.id}}"
+              data-idx="{{imgIdx}}"
+            />
+            <view wx:elif="{{img.failed}}" class="message-img-placeholder img-placeholder-failed">
+              <text class="img-failed-mark">×</text>
+            </view>
+            <view wx:else class="message-img-placeholder">
+              <view class="img-placeholder-spinner"></view>
+            </view>
+          </block>
+        </view>
+        <view
+          class="copy-row {{item.isUser ? 'copy-row-right' : 'copy-row-left'}}"
+          bindtap="copyMessage"
+          data-id="{{item.id}}"
+        >
+          <view class="copy-icon"></view>
+        </view>
+        <button
+          wx:if="{{item.error && !item.isUser}}"
+          class="retry-button"
+          size="mini"
+          bindtap="retry"
+        >{{retryText}}</button>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{images.length}}" class="image-strip">
+    <view wx:for="{{images}}" wx:key="index" class="image-thumb">
+      <image src="{{item.data}}" mode="aspectFill" class="thumb-img" />
+      <view class="thumb-remove" catchtap="removeImage" data-index="{{index}}">×</view>
+    </view>
+  </view>
+
+  <view class="composer">
+    <view class="composer-icon" bindtap="onChooseImage" aria-label="添加图片">
+      <image class="composer-icon-img" src="/assets/icon/image.png" mode="aspectFit"></image>
+    </view>
+    <textarea
+      class="question-input"
+      value="{{query}}"
+      placeholder="{{questionPlaceholder}}"
+      bindinput="onQueryInput"
+      auto-height
+      adjust-position="{{true}}"
+      cursor-spacing="{{12}}"
+      adjust-keyboard-to="bottom"
+      maxlength="2000"
+    />
+    <button
+      class="send-button {{streaming ? 'stop-button' : (!canSend || loading ? 'disabled-button' : '')}}"
+      bindtap="onSendOrStop"
+      disabled="{{!streaming && (!canSend || loading)}}"
+      aria-label="{{streaming ? stopText : askText}}"
+    >
+      <text class="send-icon">{{streaming ? '■' : '↑'}}</text>
+    </button>
+  </view>
+
+  <login-sheet id="loginSheet" bind:success="onLoggedIn" />
+  <privacy-modal id="privacyModal" />
 </view>
