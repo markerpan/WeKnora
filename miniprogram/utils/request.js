@@ -605,6 +605,71 @@ function uploadAvatar(filePath) {
   });
 }
 
+// transcribeVoice 把一次录音上传到语音转写接口，返回后端识别出的文本。
+// 转写结果用于填入输入框，由用户确认/编辑后再走正常文字提问流程。
+function transcribeVoice(filePath, locale) {
+  return new Promise((resolve, reject) => {
+    ensureLogin()
+      .then(() => {
+        const settings = getSettings();
+        if (!settings.baseUrl) {
+          reject(new Error(t("missingBaseUrl")));
+          return;
+        }
+        const header = { "X-Request-ID": createRequestId() };
+        if (settings.token) {
+          header["X-BFF-Token"] = settings.token;
+        }
+        const formData = { agent_id: DEFAULT_AGENT_ID };
+        if (locale) {
+          formData.locale = locale;
+        }
+        wx.uploadFile({
+          url: `${settings.baseUrl}/api/v1/sessions/transcriptions`,
+          filePath,
+          name: "file",
+          header,
+          formData,
+          success(response) {
+            let body = response.data;
+            try {
+              body = typeof body === "string" ? JSON.parse(body) : body;
+            } catch (error) {
+              body = {};
+            }
+            if (response.statusCode < 200 || response.statusCode >= 300) {
+              const error = normalizeError({
+                statusCode: response.statusCode,
+                data: body || {}
+              });
+              if (response.statusCode === 401) {
+                clearToken();
+                error.code = "AUTH_REQUIRED";
+                redirectToLogin();
+              }
+              reject(error);
+              return;
+            }
+            if (!body || !body.success) {
+              reject(
+                normalizeError({
+                  statusCode: response.statusCode,
+                  data: body || {}
+                })
+              );
+              return;
+            }
+            resolve(body.data || {});
+          },
+          fail(error) {
+            reject(new Error(error.errMsg || "voice upload failed"));
+          }
+        });
+      })
+      .catch(reject);
+  });
+}
+
 // resolveAvatarUrl 把后端返回的头像引用补成 <image> 可加载的完整 URL；
 // 已是 http(s) 链接原样返回，相对路径拼上 BFF 基地址。
 function resolveAvatarUrl(avatar) {
@@ -791,6 +856,7 @@ module.exports = {
   loginByWechatPhone,
   loginWithPhoneMock,
   uploadAvatar,
+  transcribeVoice,
   resolveAvatarUrl,
   loadAvatarLocal,
   fetchMessageImage

@@ -16,7 +16,13 @@
   "permission": {
     "scope.camera": {
       "desc": "用于拍摄提问所需的图片"
+    },
+    "scope.record": {
+      "desc": "用于语音提问"
     }
+  },
+  "networkTimeout": {
+    "uploadFile": 120000
   },
   "tabBar": {
     "color": "#8b8b8b",

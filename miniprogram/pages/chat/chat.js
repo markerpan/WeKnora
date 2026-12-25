@@ -13,7 +13,8 @@ const {
   stopSession,
   ensureLogin,
   requireLogin,
-  fetchMessageImage
+  fetchMessageImage,
+  transcribeVoice
 } = require("../../utils/request");
 const {
   collectAnswerFromSSE,
@@ -30,6 +31,8 @@ const OLDER_FETCH_LIMIT = 6;
 const LAZY_LOAD_TOP_THRESHOLD = 60;
 // 流式回答的渲染节流间隔：answer 增量只积累文本，定时统一渲染一次，避免每帧全量重绘拖死主线程。
 const STREAM_RENDER_INTERVAL = 120;
+// 录音界面的声波柱索引（动画延迟按索引递增）。
+const VOICE_WAVE_BARS = Array.from({ length: 32 }, (_, i) => i);
 
 // 计算“最近 rounds 轮”的起始下标（每轮以一条 user 消息开头）。
 function latestRoundsStartIndex(rawMessages, rounds) {
@@ -54,6 +57,7 @@ function buildViewModel() {
     chatSubtitle: messages.chatSubtitle,
     questionLabel: messages.question,
     questionPlaceholder: messages.questionPlaceholder,
+    questionPlaceholderActive: messages.questionPlaceholderActive,
     askText: messages.askElara,
     answerLabel: messages.answer,
     historyText: messages.historyText,
@@ -73,7 +77,24 @@ function buildViewModel() {
     deleteRecord: messages.deleteRecord,
     batchSelectAll: messages.batchSelectAll,
     batchCancel: messages.batchCancel,
-    batchDelete: messages.batchDelete
+    batchDelete: messages.batchDelete,
+    voiceInputLabel: messages.voiceInput,
+    voiceKeyboardLabel: messages.voiceKeyboardLabel,
+    voiceHoldToTalk: messages.voiceHoldToTalk,
+    voiceReleaseToEnd: messages.voiceReleaseToEnd,
+    voiceRecordingHint: messages.voiceRecordingHint,
+    voicePrompt: messages.voicePrompt,
+    voiceReleaseToSend: messages.voiceReleaseToSend,
+    voiceReleaseToCancel: messages.voiceReleaseToCancel,
+    voiceReleaseToEdit: messages.voiceReleaseToEdit,
+    voiceCancelAction: messages.voiceCancelAction,
+    voiceEditAction: messages.voiceEditAction,
+    voiceRemainPrefix: messages.voiceRemainPrefix,
+    voiceRemainSuffix: messages.voiceRemainSuffix,
+    voiceTranscribing: messages.voiceTranscribing,
+    voiceRecordingLabel: messages.voiceRecordingLabel,
+    voiceStatusRecording: messages.voiceRecording,
+    voiceStatusTranscribing: messages.voiceTranscribing
   };
 }
 
@@ -235,7 +256,8 @@ Page({
     chatTitle: "知识问答",
     chatSubtitle: "向当前选中的 ELara 知识库提问。",
     questionLabel: "问题",
-    questionPlaceholder: "输入你的问题…",
+    questionPlaceholder: "发消息或按住说话...",
+    questionPlaceholderActive: "发消息...",
     askText: "向 ELara 提问",
     answerLabel: "回答",
     historyText: "历史会话",
@@ -268,7 +290,34 @@ Page({
     batchMode: false,
     batchSelected: [],
     currentTitle: "",
-    images: []
+    images: [],
+    recording: false,
+    transcribing: false,
+    voiceMode: false,
+    inputActive: false,
+    inputFocus: false,
+    keyboardOpen: false,
+    voiceInputLabel: "语音输入",
+    voiceKeyboardLabel: "切换为键盘输入",
+    voiceHoldToTalk: "按住说话",
+    voiceReleaseToEnd: "松开 结束",
+    voiceRecordingHint: "正在录音，松开结束",
+    voicePrompt: "请说话...",
+    voiceReleaseToSend: "松开发送",
+    voiceReleaseToCancel: "松开取消",
+    voiceReleaseToEdit: "松开编辑",
+    voiceCancelAction: "取消",
+    voiceEditAction: "编辑",
+    voiceAction: "",
+    // “请说话...”下方展示的剩余秒数（60 秒上限），10 秒内数字标红
+    voiceRemainSeconds: 60,
+    voiceRemainPrefix: "剩余 ",
+    voiceRemainSuffix: " 秒",
+    waveBars: VOICE_WAVE_BARS,
+    voiceTranscribing: "正在识别语音…",
+    voiceRecordingLabel: "结束录音",
+    voiceStatusRecording: "正在录音，点击喇叭结束",
+    voiceStatusTranscribing: "正在识别语音…"
   },
 
   pendingSessionId: "",
@@ -284,12 +333,19 @@ Page({
   onLoad(options = {}) {
     this.jobs = {};
     this.unreadSessions = {};
+    this._keyboardHeight = 0;
+    this._inputFocused = false;
+    this._kbSeenOpen = false;
     this.applyI18n();
     this.pendingSessionId = options.sessionId || "";
+    this.initRecorder();
   },
 
   onShow() {
     try {
+      if (!this.data.recording && !this.data.transcribing) {
+        this.showVoiceTabBar();
+      }
       this.bindLoginSheet();
       applyTabBar();
       applyNavTitle("navChat");
@@ -312,16 +368,187 @@ Page({
     }
   },
 
+  onHide() {
+    this.cancelInputBlurTimer();
+    if (this.data.recording) {
+      this.cancelVoiceRecording();
+    }
+  },
+
   onUnload() {
+    this.cancelInputBlurTimer();
+    this.showVoiceTabBar();
+    this.disposeRecorder();
     this.abortAllStreams();
+  },
+
+  cancelInputBlurTimer() {
+    if (this._inputBlurTimer) {
+      clearTimeout(this._inputBlurTimer);
+      this._inputBlurTimer = null;
+    }
+  },
+
+  // 录音全屏界面覆盖期间隐藏底部 tabBar，使绿色弧形面板铺到屏幕底部（与设计图一致）。
+  hideVoiceTabBar() {
+    if (this._voiceTabBarHidden) {
+      return;
+    }
+    this._voiceTabBarHidden = true;
+    if (typeof wx.hideTabBar === "function") {
+      try {
+        wx.hideTabBar({ animation: false, fail: () => {} });
+      } catch (error) {
+        // ignore: tabBar already hidden
+      }
+    }
+  },
+
+  showVoiceTabBar() {
+    if (!this._voiceTabBarHidden) {
+      return;
+    }
+    this._voiceTabBarHidden = false;
+    if (typeof wx.showTabBar === "function") {
+      try {
+        wx.showTabBar({ animation: false, fail: () => {} });
+      } catch (error) {
+        // ignore: tabBar already shown
+      }
+    }
+  },
+
+  onInputFocus() {
+    this._inputFocused = true;
+    this.cancelInputBlurTimer();
+    this._inputFocusAt = Date.now();
+  },
+
+  onKeyboardHeightChange(event) {
+    const height = Number(event && event.detail && event.detail.height) || 0;
+    this._keyboardHeight = height;
+    const open = height > 0;
+    if (open) {
+      // 记录键盘确实弹出过，用于忽略聚焦初期误报的 0 高度事件。
+      this._kbSeenOpen = true;
+      this.cancelInputBlurTimer();
+    }
+    if (open !== this.data.keyboardOpen) {
+      this.setData({ keyboardOpen: open });
+    }
+    if (open) {
+      return;
+    }
+    // 键盘尚未真正弹出过：聚焦过程中的 0 高度事件直接忽略，避免刚展开就被收回。
+    if (!this._kbSeenOpen) {
+      return;
+    }
+    if (Date.now() - (this._inputFocusAt || 0) < 500) {
+      return;
+    }
+    this._kbSeenOpen = false;
+    // 键盘完全收起后，输入框为空则收回初始胶囊态。
+    this._inputFocusAt = 0;
+    this.collapseComposerIfIdle();
+  },
+
+  onInputTap() {
+    if (this.data.recording || this.data.transcribing || this.data.streaming) {
+      return;
+    }
+    this.focusInput();
+  },
+
+  onInputBlur() {
+    this._inputFocused = false;
+    this.cancelInputBlurTimer();
+    this._inputBlurTimer = setTimeout(() => {
+      this._inputBlurTimer = null;
+      // 期间又重新聚焦（例如键盘弹起过程中的瞬时 blur）：不收回。
+      if (this._inputFocused) {
+        return;
+      }
+      // 聚焦后键盘弹起过程中可能出现瞬时 blur，避免刚展开就被收回。
+      if (Date.now() - (this._inputFocusAt || 0) < 500) {
+        return;
+      }
+      // 键盘仍处于弹起状态时不收回。
+      if (this._keyboardHeight > 0) {
+        return;
+      }
+      if (this.data.voiceMode || this.data.recording || this.data.transcribing) {
+        return;
+      }
+      if (this.data.query.trim() || this.data.images.length || this.data.streaming) {
+        return;
+      }
+      if (!this.data.inputActive) {
+        return;
+      }
+      this.setData({ inputActive: false, inputFocus: false });
+    }, 220);
+  },
+
+  // 生成结束/停止后，输入框为空且未聚焦时自动收回初始胶囊态。
+  collapseComposerIfIdle() {
+    if (this.data.voiceMode || this.data.recording || this.data.transcribing) {
+      return;
+    }
+    if (
+      this.data.query.trim() ||
+      this.data.images.length ||
+      this.data.streaming ||
+      (this._inputFocused && this.data.inputActive)
+    ) {
+      return;
+    }
+    if (this._keyboardHeight > 0) {
+      return;
+    }
+    if (!this.data.inputActive) {
+      return;
+    }
+    this.setData({ inputActive: false, inputFocus: false });
+  },
+
+  // 回答生成结束/停止后还原输入区：原来语音输入就回到“按住说话”，原来文字输入回到初始单行胶囊。
+  restoreComposerAfterStreaming(job) {
+    if (this.data.streaming || this.data.recording || this.data.transcribing) {
+      return;
+    }
+    // 有未发送的文字/图片：保留文字编辑卡片，避免丢失内容。
+    if (this.data.query.trim() || this.data.images.length) {
+      if (this.data.voiceMode) {
+        this.setData({ voiceMode: false });
+      }
+      this.collapseComposerIfIdle();
+      return;
+    }
+    const resumeVoice = Boolean(job && job.resumeVoiceMode);
+    this.cancelInputBlurTimer();
+    this._inputFocused = false;
+    this._kbSeenOpen = false;
+    this.setData({
+      voiceMode: resumeVoice,
+      inputActive: false,
+      inputFocus: false
+    });
   },
 
   onQueryInput(event) {
     const query = event.detail.value || "";
+    // 手动清空输入内容后，不再视为语音来源。
+    if (!query.trim()) {
+      this._queryFromVoice = false;
+    }
     this.setData({ query, canSend: Boolean(query.trim() || this.data.images.length) });
   },
 
   onChooseImage() {
+    // 回答生成中底部只保留停止按钮，禁止选择图片。
+    if (this.data.streaming) {
+      return;
+    }
     if (this.data.images.length >= 3) {
       wx.showToast({ title: "最多选择 3 张图片", icon: "none" });
       return;
@@ -364,6 +591,8 @@ Page({
           const images = [...this.data.images, ...valid].slice(0, 3);
           this.setData({
             images,
+            inputActive: true,
+            voiceMode: false,
             canSend: Boolean(this.data.query.trim() || images.length)
           });
         });
@@ -410,6 +639,467 @@ Page({
     const idx = Number(event.currentTarget.dataset.index);
     const images = this.data.images.filter((_, i) => i !== idx);
     this.setData({ images, canSend: Boolean(this.data.query.trim() || images.length) });
+  },
+
+  initRecorder() {
+    if (typeof wx.getRecorderManager !== "function") {
+      return;
+    }
+    const recorder = wx.getRecorderManager();
+    this.recorder = recorder;
+    this._voiceDisposed = false;
+    this._voiceCanceled = false;
+    this._voiceStopping = false;
+    this._onRecorderStart = () => {
+      this.setData({ recording: true, transcribing: false, voiceAction: "" });
+      this.startVoiceCountdown();
+    };
+    this._onRecorderStop = (res) => {
+      this.handleVoiceStop(res || {});
+    };
+    this._onRecorderError = (err) => {
+      this.handleVoiceError(err || {});
+    };
+    recorder.onStart(this._onRecorderStart);
+    recorder.onStop(this._onRecorderStop);
+    recorder.onError(this._onRecorderError);
+  },
+
+  disposeRecorder() {
+    this.stopVoiceCountdown();
+    const recorder = this.recorder;
+    if (!recorder) {
+      return;
+    }
+    this._voiceDisposed = true;
+    if (this.data.recording) {
+      this._voiceCanceled = true;
+      try {
+        recorder.stop();
+      } catch (error) {
+        // ignore: page is unloading
+      }
+    }
+    if (typeof recorder.offStart === "function" && this._onRecorderStart) {
+      recorder.offStart(this._onRecorderStart);
+    }
+    if (typeof recorder.offStop === "function" && this._onRecorderStop) {
+      recorder.offStop(this._onRecorderStop);
+    }
+    if (typeof recorder.offError === "function" && this._onRecorderError) {
+      recorder.offError(this._onRecorderError);
+    }
+    this.recorder = null;
+  },
+
+  async ensureRecordPermission() {
+    if (typeof wx.requirePrivacyAuthorize === "function") {
+      await wx.requirePrivacyAuthorize({});
+    }
+    if (typeof wx.authorize !== "function") {
+      return;
+    }
+    await new Promise((resolve, reject) => {
+      wx.authorize({
+        scope: "scope.record",
+        success: resolve,
+        fail: reject
+      });
+    });
+  },
+
+  promptVoicePermission() {
+    wx.showModal({
+      title: t("voicePermissionTitle"),
+      content: t("voicePermissionContent"),
+      confirmText: t("voiceGoSettings"),
+      success: (res) => {
+        if (res.confirm && typeof wx.openSetting === "function") {
+          wx.openSetting();
+        }
+      }
+    });
+  },
+
+  // 点击初始态/编辑态左侧声波：切到“按住说话”模式（回答生成中不可切换）
+  onVoiceTap() {
+    if (this.data.transcribing || this.data.recording || this.data.streaming) {
+      return;
+    }
+    this._inputFocused = false;
+    this._kbSeenOpen = false;
+    this.cancelInputBlurTimer();
+    this.setData({ voiceMode: true, inputActive: false, inputFocus: false });
+  },
+
+  // 点击语音模式左侧键盘图标：切回文字编辑态并聚焦输入框
+  onSwitchToKeyboard() {
+    if (this.data.recording || this.data.transcribing || this.data.streaming) {
+      return;
+    }
+    this.focusInput();
+  },
+
+  focusInput() {
+    if (this.data.streaming) {
+      return;
+    }
+    this.cancelInputBlurTimer();
+    this._inputFocusAt = Date.now();
+    this._inputFocused = false;
+    this._kbSeenOpen = false;
+    // 一次 setData 同时展开卡片并聚焦，避免二次渲染导致输入框高度来回闪动。
+    this.setData({ voiceMode: false, inputActive: true, inputFocus: true });
+  },
+
+  // 按住“按住说话”开始录音
+  async onVoicePressStart(event) {
+    if (this.data.recording || this.data.transcribing || this.data.streaming) {
+      return;
+    }
+    if (!requireLogin()) {
+      return;
+    }
+    if (!this.recorder) {
+      wx.showToast({ title: t("voiceFailed"), icon: "none" });
+      return;
+    }
+    // 记录按下起点，滑动方向（左上取消 / 右上编辑）相对该点计算。
+    const startTouch =
+      event &&
+      ((event.touches && event.touches[0]) ||
+        (event.changedTouches && event.changedTouches[0]));
+    this._voiceStartX = startTouch ? Number(startTouch.clientX) || 0 : 0;
+    this._voiceStartY = startTouch ? Number(startTouch.clientY) || 0 : 0;
+    this._voicePressing = true;
+    try {
+      await this.ensureRecordPermission();
+    } catch (err) {
+      this._voicePressing = false;
+      const msg = (err && err.errMsg) || "";
+      if (/cancel/i.test(msg)) {
+        return;
+      }
+      this.promptVoicePermission();
+      return;
+    }
+    // 权限弹窗期间手指已松开或已进入回答生成：不再开始录音
+    if (!this._voicePressing || this.data.transcribing || this.data.streaming) {
+      return;
+    }
+    try {
+      this._voiceCanceled = false;
+      this._voiceStopping = false;
+      this._voicePendingAction = "";
+      this.recorder.start({
+        duration: 60000,
+        sampleRate: 16000,
+        numberOfChannels: 1,
+        encodeBitRate: 48000,
+        format: "mp3"
+      });
+      this.setData({ recording: true, transcribing: false, voiceAction: "" });
+      this.hideVoiceTabBar();
+    } catch (error) {
+      this._voicePressing = false;
+      this.setData({ recording: false, transcribing: false, voiceAction: "" });
+      wx.showToast({ title: t("voiceFailed"), icon: "none" });
+    }
+  },
+
+  // 60 秒录音上限：最后 10 秒显示倒计时并震动提醒，到点自动结束
+  startVoiceCountdown() {
+    this.stopVoiceCountdown();
+    this._voiceStartedAt = Date.now();
+    this._voiceTenWarned = false;
+    const MAX_MS = 60000;
+    const tick = () => {
+      if (!this.data.recording) {
+        return;
+      }
+      const elapsed = Date.now() - this._voiceStartedAt;
+      if (elapsed >= MAX_MS) {
+        this.handleVoiceAutoStop();
+        return;
+      }
+      const remain = Math.ceil((MAX_MS - elapsed) / 1000);
+      if (remain === 10 && !this._voiceTenWarned) {
+        this._voiceTenWarned = true;
+        if (typeof wx.vibrateShort === "function") {
+          wx.vibrateShort({ type: "light", fail: () => {} });
+        }
+      }
+      if (remain !== this.data.voiceRemainSeconds) {
+        this.setData({ voiceRemainSeconds: remain });
+      }
+    };
+    tick();
+    this._voiceCountdownTimer = setInterval(tick, 250);
+  },
+
+  stopVoiceCountdown() {
+    if (this._voiceCountdownTimer) {
+      clearInterval(this._voiceCountdownTimer);
+      this._voiceCountdownTimer = null;
+    }
+    if (this.data && this.data.voiceRemainSeconds !== 60) {
+      this.setData({ voiceRemainSeconds: 60 });
+    }
+  },
+
+  // 到达 60 秒自动结束录音：沿用当前滑动选择（取消/编辑/发送）
+  handleVoiceAutoStop() {
+    if (this._voiceStopping || !this.data.recording) {
+      return;
+    }
+    const action = this.data.voiceAction || "";
+    if (action === "cancel") {
+      this._voiceCanceled = true;
+      this._voiceStopping = false;
+      this._voicePendingAction = "";
+      this.stopVoiceCountdown();
+      this.setData({ recording: false, transcribing: false, voiceAction: "" });
+      this.showVoiceTabBar();
+      try {
+        if (this.recorder) {
+          this.recorder.stop();
+        }
+      } catch (error) {
+        // ignore: recording already stopped
+      }
+      return;
+    }
+    this._voicePendingAction = action === "edit" ? "edit" : "send";
+    this.stopVoiceCountdown();
+    this.stopVoiceRecording();
+  },
+
+  // 按住说话过程中手指滑动：左上滑 = 取消，右上滑 = 编辑，其余保持松开发送。
+  onVoicePressMove(event) {
+    if (!this.data.recording) {
+      return;
+    }
+    const touch =
+      (event.touches && event.touches[0]) ||
+      (event.changedTouches && event.changedTouches[0]);
+    if (!touch) {
+      return;
+    }
+    const x = Number(touch.clientX) || 0;
+    const y = Number(touch.clientY) || 0;
+    const dx = x - (this._voiceStartX || 0);
+    const dy = y - (this._voiceStartY || 0);
+    let action = "";
+    // 必须同时向上滑动且有明显横向位移：左上方 → 取消，右上方 → 编辑。
+    if (dy <= -10 && dy < -Math.abs(dx) * 0.35) {
+      if (dx <= -20) {
+        action = "cancel";
+      } else if (dx >= 20) {
+        action = "edit";
+      }
+    }
+    if (action !== this.data.voiceAction) {
+      this.setData({ voiceAction: action });
+    }
+  },
+
+  // 松开“按住说话”：原地松手直接发送，滑到取消/编辑按钮松手走对应分支
+  onVoicePressEnd() {
+    this._voicePressing = false;
+    if (!this.data.recording) {
+      return;
+    }
+    const action = this.data.voiceAction || "";
+    if (action === "cancel") {
+      // 取消：丢弃本次录音，不调用转写
+      this._voiceCanceled = true;
+      this._voiceStopping = false;
+      this._voicePendingAction = "";
+      this.stopVoiceCountdown();
+      this.setData({ recording: false, transcribing: false, voiceAction: "" });
+      this.showVoiceTabBar();
+      try {
+        if (this.recorder) {
+          this.recorder.stop();
+        }
+      } catch (error) {
+        // ignore: recording already stopped
+      }
+      return;
+    }
+    this._voicePendingAction = action === "edit" ? "edit" : "send";
+    this.stopVoiceRecording();
+  },
+
+  // 录音被系统手势打断：取消本次录音
+  onVoicePressCancel() {
+    this._voicePressing = false;
+    if (this.data.recording) {
+      this._voiceCanceled = true;
+      this._voiceStopping = false;
+      this._voicePendingAction = "";
+      this.stopVoiceCountdown();
+      this.setData({ recording: false, transcribing: false, voiceAction: "" });
+      this.showVoiceTabBar();
+      try {
+        this.recorder.stop();
+      } catch (error) {
+        // ignore: recording already stopped
+      }
+    }
+  },
+
+  stopVoiceRecording() {
+    if (!this.recorder || this._voiceStopping) {
+      return;
+    }
+    this._voiceStopping = true;
+    this.stopVoiceCountdown();
+    this.setData({ recording: false, transcribing: true, voiceAction: "" });
+    try {
+      this.recorder.stop();
+    } catch (error) {
+      this._voiceStopping = false;
+      this._voicePendingAction = "";
+      this.stopVoiceCountdown();
+      this.setData({ recording: false, transcribing: false, voiceAction: "" });
+      this.showVoiceTabBar();
+      wx.showToast({ title: t("voiceFailed"), icon: "none" });
+    }
+  },
+
+  cancelVoiceRecording() {
+    if (!this.recorder) {
+      return;
+    }
+    this._voiceCanceled = true;
+    this._voiceStopping = false;
+    this._voicePendingAction = "";
+    this.stopVoiceCountdown();
+    this.setData({ recording: false, transcribing: false, voiceAction: "" });
+    this.showVoiceTabBar();
+    try {
+      this.recorder.stop();
+    } catch (error) {
+      // ignore: recording already stopped
+    }
+  },
+
+  handleVoiceStop(res) {
+    if (this._voiceDisposed) {
+      return;
+    }
+    this.stopVoiceCountdown();
+    // 录音到 60 秒被系统自动结束时手指还按着：按当前滑动选择（取消/编辑/发送）处理。
+    if (!this._voicePendingAction && this.data.recording) {
+      const action = this.data.voiceAction || "";
+      if (action === "cancel") {
+        this._voiceCanceled = true;
+      } else {
+        this._voicePendingAction = action === "edit" ? "edit" : "send";
+      }
+    }
+    const canceled = this._voiceCanceled;
+    this._voiceCanceled = false;
+    this._voiceStopping = false;
+    const tempFilePath = res.tempFilePath || "";
+    const duration = Number(res.duration) || 0;
+    if (canceled || !tempFilePath) {
+      this._voicePendingAction = "";
+      this.setData({ recording: false, transcribing: false, voiceAction: "" });
+      this.showVoiceTabBar();
+      return;
+    }
+    if (duration > 0 && duration < 400) {
+      this._voicePendingAction = "";
+      this.setData({ recording: false, transcribing: false, voiceAction: "" });
+      this.showVoiceTabBar();
+      wx.showToast({ title: t("voiceTooShort"), icon: "none" });
+      return;
+    }
+    this.setData({ recording: false, transcribing: true, voiceAction: "" });
+    this.transcribeRecordedVoice(tempFilePath);
+  },
+
+  handleVoiceError(err) {
+    if (this._voiceDisposed) {
+      return;
+    }
+    this._voiceStopping = false;
+    this._voiceCanceled = false;
+    this._voicePendingAction = "";
+    this.stopVoiceCountdown();
+    this.setData({ recording: false, transcribing: false, voiceAction: "" });
+    this.showVoiceTabBar();
+    const msg = (err && err.errMsg) || "";
+    if (/auth|permission|deny/i.test(msg)) {
+      this.promptVoicePermission();
+      return;
+    }
+    wx.showToast({ title: t("voiceFailed"), icon: "none" });
+  },
+
+  async transcribeRecordedVoice(filePath) {
+    // 未显式选择“编辑”时，松手默认走直接发送分支。
+    const pendingAction = this._voicePendingAction || "send";
+    this._voicePendingAction = "";
+    try {
+      const settings = getSettings();
+      const locale = settings.locale === "en" ? "en-US" : "zh-CN";
+      const data = await transcribeVoice(filePath, locale);
+      const text = String((data && data.text) || "").trim();
+      if (!text) {
+        this.setData({ recording: false, transcribing: false, voiceAction: "" });
+        this.showVoiceTabBar();
+        wx.showToast({ title: t("voiceEmpty"), icon: "none" });
+        return;
+      }
+      // 记住输入框里这段文字源自语音转写：发送后结束后仍还原回语音输入态。
+      this._queryFromVoice = true;
+      if (pendingAction === "edit" || this.data.streaming) {
+        // 进入编辑（或回答生成中无法直接发送）：转写结果整体替换输入框原文字，供用户继续修改。
+        this.cancelInputBlurTimer();
+        this._inputFocusAt = Date.now();
+        this._inputFocused = false;
+        this._kbSeenOpen = false;
+        this.setData({
+          recording: false,
+          transcribing: false,
+          voiceAction: "",
+          query: text,
+          canSend: Boolean(text || this.data.images.length),
+          voiceMode: false,
+          inputActive: true,
+          inputFocus: true
+        });
+        this.showVoiceTabBar();
+        return;
+      }
+      // 原地松手直接发送：转写结果替换输入框原文字后直接作为问题发出。
+      this.setData({
+        recording: false,
+        transcribing: false,
+        voiceAction: "",
+        voiceMode: false,
+        inputActive: false,
+        inputFocus: false,
+        query: text,
+        canSend: true
+      });
+      this.showVoiceTabBar();
+      if (!this.data.loading && !this.data.loadingHistory) {
+        // 标记本次由语音模式发起：回答结束/停止后要还原回语音输入界面。
+        this.sendMessage(text, { fromVoice: true });
+      }
+    } catch (error) {
+      this.setData({ recording: false, transcribing: false, voiceAction: "" });
+      this.showVoiceTabBar();
+      wx.showModal({
+        title: t("voiceFailed"),
+        content: (error && error.message) || "",
+        showCancel: false
+      });
+    }
   },
 
   toggleHistory() {
@@ -778,11 +1468,22 @@ Page({
       historyOpen: false,
       activeMenuId: "",
       menuUp: false,
-      menuStyle: ""
+      menuStyle: "",
+      voiceMode: false,
+      inputActive: false,
+      inputFocus: false,
+      keyboardOpen: false,
+      recording: false,
+      transcribing: false
     });
+    this._keyboardHeight = 0;
+    this._inputFocused = false;
+    this._kbSeenOpen = false;
+    this.cancelInputBlurTimer();
     this._oldestCursor = "";
     this._loadingOlder = false;
     this._olderLoadArmedAt = 0;
+    this._queryFromVoice = false;
   },
 
   // 切回一个仍在生成（或刚生成了答案）的会话时，把后台任务的答案挂到对应的助手气泡上。
@@ -1257,7 +1958,9 @@ Page({
         }
         this.setData(patch);
       }
-      this.setData({ loading: false, streaming: false });
+      this.setData({ loading: false, streaming: false }, () => {
+        this.restoreComposerAfterStreaming(job);
+      });
     } else {
       // 用户已离开该会话：回答已完成但未查看，列表显示未读圆点。
       this.unreadSessions[job.sessionId] = true;
@@ -1297,7 +2000,9 @@ Page({
         }
         return item.pending ? { ...item, pending: false } : item;
       });
-      this.setData({ messages, loading: false, streaming: false });
+      this.setData({ messages, loading: false, streaming: false }, () => {
+        this.restoreComposerAfterStreaming(job);
+      });
     }
     this.syncSessionBadges();
   },
@@ -1345,6 +2050,13 @@ Page({
   },
 
   onSendOrStop() {
+    if (this.data.transcribing) {
+      return;
+    }
+    if (this.data.recording) {
+      this.stopVoiceRecording();
+      return;
+    }
     if (this.data.streaming) {
       this.abortStream();
       return;
@@ -1443,6 +2155,21 @@ Page({
     const settings = getSettings();
     // 重新发送时不使用、也不清空输入框里尚未发送的图片。
     const pendingImages = options.resend ? [] : this.data.images;
+    // 记住本轮内容的最初来源：语音转写填入的文字（或语音直发）结束后要还原回语音输入态。
+    const fromVoiceSource = !options.resend && Boolean(options.fromVoice || this._queryFromVoice);
+    if (!options.resend) {
+      this._queryFromVoice = false;
+    }
+
+    if (!options.resend && typeof wx.hideKeyboard === "function") {
+      wx.hideKeyboard({ fail: () => {} });
+      this._keyboardHeight = 0;
+    }
+    if (!options.resend) {
+      this._inputFocused = false;
+      this._kbSeenOpen = false;
+      this.cancelInputBlurTimer();
+    }
 
     this.setData({
       query: options.resend ? this.data.query : "",
@@ -1451,7 +2178,10 @@ Page({
       streaming: true,
       stickToBottom: true,
       lastQuery: query,
-      images: options.resend ? this.data.images : []
+      images: options.resend ? this.data.images : [],
+      inputActive: options.resend ? this.data.inputActive : false,
+      inputFocus: false,
+      keyboardOpen: options.resend ? this.data.keyboardOpen : false
     });
 
     // 无论普通发送还是重新发送，都先显示用户问题，保证与后面的回答配对。
@@ -1509,6 +2239,8 @@ Page({
     // 每个会话一个独立任务：切换会话后任务继续跑，完成后写回自己的会话。
     const job = this.createStreamJob(sessionId, query, assistantMessageId);
     job.localUserId = userMessageId;
+    // 记录发起时的输入方式：语音来源（语音直发/语音转写填入后发送）结束后还原语音输入态。
+    job.resumeVoiceMode = fromVoiceSource;
     this.jobs[sessionId] = job;
     this.syncSessionBadges();
 

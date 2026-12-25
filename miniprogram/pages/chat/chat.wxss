@@ -594,40 +594,206 @@
   background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHJlY3QgeD0iNyIgeT0iMyIgd2lkdGg9IjEyIiBoZWlnaHQ9IjEyIiByeD0iMi41IiBmaWxsPSJub25lIiBzdHJva2U9IiM3MzczNzMiIHN0cm9rZS13aWR0aD0iMiIvPjxyZWN0IHg9IjMiIHk9IjciIHdpZHRoPSIxMiIgaGVpZ2h0PSIxMiIgcng9IjIuNSIgZmlsbD0iIzczNzM3MyIvPjwvc3ZnPg==");
 }
 
-.image-strip {
+/* ===== 输入区域：初始胶囊 / 按住说话 / 展开卡片 ===== */
+.composer {
+  position: relative;
+  padding: 10rpx 16rpx calc(16rpx + env(safe-area-inset-bottom));
+  background: #f5f5f5;
+}
+
+/* ===== 按住说话全屏录音界面 ===== */
+.voice-overlay {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 205;
   display: flex;
-  flex-wrap: wrap;
-  gap: 16rpx;
-  padding: 16rpx 24rpx 0;
+  flex-direction: column;
+  background: linear-gradient(180deg, #ffffff 0%, #fafafa 45%, #f5f5f5 100%);
+}
+
+/* 左上对齐的浅灰提示文字，位置与参考图一致 */
+.voice-overlay-caption {
+  margin-top: 33vh;
+  padding-left: 92rpx;
+  text-align: left;
+}
+
+.voice-caption-title {
+  font-size: 44rpx;
+  line-height: 60rpx;
+  color: #8d8d8d;
+  letter-spacing: 1rpx;
+}
+
+/* “请说话...”下一行的 60 秒倒计时：字号略大；10 秒内仅数字变红 */
+.voice-caption-timer {
+  margin-top: 16rpx;
+  font-size: 38rpx;
+  line-height: 52rpx;
+  color: #8d8d8d;
+  letter-spacing: 1rpx;
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-caption-num.is-warn {
+  color: #d92d20;
+}
+
+.voice-overlay-spacer {
+  flex: 1;
+}
+
+.voice-overlay-tip {
+  padding-bottom: 28rpx;
+  text-align: center;
+  font-size: 30rpx;
+  line-height: 42rpx;
+  color: #a6a6a6;
+}
+
+.voice-overlay-actions {
+  display: flex;
+  gap: 28rpx;
+  padding: 0 14rpx;
+}
+
+/* 白色圆角按钮，水平放置 */
+.voice-action {
+  flex: 1;
+  height: 84rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 30rpx;
+  background: #ffffff;
+  box-shadow: 0 2rpx 10rpx rgba(0, 0, 0, 0.03);
+  font-size: 32rpx;
+  font-weight: 500;
+  color: #1a1a1a;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+/* 取消属于破坏性操作，默认即用红色文字 */
+.voice-action-cancel {
+  color: #e5484d;
+}
+
+.voice-action-cancel.is-active {
+  background: #fdecec;
+  color: #d92d20;
+}
+
+.voice-action-edit.is-active {
+  background: #e8f7ee;
+  color: #1f9a56;
+}
+
+/* 底部薄荷绿平缓弧形面板 + 白色细声波柱 */
+.voice-wave-panel {
+  width: 100%;
+  margin-top: 26rpx;
+  height: 340rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #54d7b3;
+  border-top-left-radius: 50% 80rpx;
+  border-top-right-radius: 50% 80rpx;
+  box-sizing: border-box;
+  padding-top: 40rpx;
+  padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
+}
+
+.voice-wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8rpx;
+  height: 48rpx;
+}
+
+.voice-wave-bar {
+  width: 6rpx;
+  height: 48rpx;
+  border-radius: 4rpx;
+  background: rgba(255, 255, 255, 0.95);
+  transform: scaleY(0.22);
+  animation: voice-wave-bounce 0.9s ease-in-out infinite;
+}
+
+@keyframes voice-wave-bounce {
+  0%, 100% {
+    transform: scaleY(0.22);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.voice-overlay.is-transcribing .voice-wave-bar {
+  animation-play-state: paused;
+  opacity: 0.72;
+}
+
+/* 键盘弹起时底部安全区已被键盘覆盖，收紧内边距让输入框紧贴键盘上方 */
+.composer.kb-open {
+  padding-bottom: 8rpx;
+}
+
+/* 回答生成中：底部只保留一个红色圆形停止按钮，居中显示，仅图形无文字 */
+.stop-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 112rpx;
+  height: 112rpx;
+  margin: 0 auto;
+  border-radius: 50%;
+  background: #e5484d;
+  box-shadow: 0 8rpx 24rpx rgba(229, 72, 77, 0.28);
+}
+
+.stop-bar-active {
+  background: #cf3b40;
+}
+
+.stop-bar-icon {
+  width: 36rpx;
+  height: 36rpx;
+  border-radius: 6rpx;
   background: #ffffff;
 }
 
-.image-thumb {
-  position: relative;
-  width: 88rpx;
-  height: 88rpx;
-  border-radius: 16rpx;
-  overflow: visible;
+.composer-box {
+  background: #ffffff;
+  box-shadow: 0 4rpx 20rpx rgba(0, 0, 0, 0.05);
 }
 
-.thumb-img {
-  width: 88rpx;
-  height: 88rpx;
-  border-radius: 16rpx;
+.composer-box.is-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 100rpx;
+  padding: 0 18rpx 0 12rpx;
+  border-radius: 50rpx;
 }
 
-.thumb-remove {
-  position: absolute;
-  top: -12rpx;
-  right: -12rpx;
-  width: 32rpx;
-  height: 32rpx;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.6);
-  color: #ffffff;
-  font-size: 26rpx;
-  line-height: 32rpx;
-  text-align: center;
+.composer-box.is-card {
+  display: flex;
+  flex-direction: column;
+  padding: 12rpx 0 8rpx;
+  border-radius: 40rpx;
+}
+
+.question-input {
+  border: none;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
 }
 
 .composer-icon {
@@ -637,33 +803,170 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 56rpx;
-  height: 64rpx;
+  width: 60rpx;
+  height: 100rpx;
 }
 
-.composer-icon-img {
-  width: 36rpx;
-  height: 36rpx;
+.voice-icon {
+  width: 42rpx;
+  height: 42rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMWExYTFhIiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48Y2lyY2xlIGN4PSI1IiBjeT0iMTIiIHI9IjEuNiIgZmlsbD0iIzFhMWExYSIgc3Ryb2tlPSJub25lIi8+PHBhdGggZD0iTTkuNSA4LjVhNSA1IDAgMCAxIDAgNyIvPjxwYXRoIGQ9Ik0xMy41IDUuNWE5IDkgMCAwIDEgMCAxMyIvPjwvc3ZnPg==");
 }
 
-.composer {
+.plus-icon {
+  width: 44rpx;
+  height: 44rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMWExYTFhIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCI+PHBhdGggZD0iTTEyIDQuNXYxNU00LjUgMTJoMTUiLz48L3N2Zz4=");
+}
+
+.kb-icon {
+  width: 38rpx;
+  height: 38rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iIzFhMWExYSI+PGNpcmNsZSBjeD0iNC41IiBjeT0iNy41IiByPSIxLjM1Ii8+PGNpcmNsZSBjeD0iOS41IiBjeT0iNy41IiByPSIxLjM1Ii8+PGNpcmNsZSBjeD0iMTQuNSIgY3k9IjcuNSIgcj0iMS4zNSIvPjxjaXJjbGUgY3g9IjE5LjUiIGN5PSI3LjUiIHI9IjEuMzUiLz48Y2lyY2xlIGN4PSI0LjUiIGN5PSIxMi41IiByPSIxLjM1Ii8+PGNpcmNsZSBjeD0iOS41IiBjeT0iMTIuNSIgcj0iMS4zNSIvPjxjaXJjbGUgY3g9IjE0LjUiIGN5PSIxMi41IiByPSIxLjM1Ii8+PGNpcmNsZSBjeD0iMTkuNSIgY3k9IjEyLjUiIHI9IjEuMzUiLz48cmVjdCB4PSI0LjUiIHk9IjE3IiB3aWR0aD0iMTUiIGhlaWdodD0iMiIgcng9IjEiLz48L3N2Zz4=");
+}
+
+/* 状态一：初始胶囊（左声波 + 占位文字 + 右加号） */
+.is-pill .composer-voice {
+  order: 1;
+}
+
+.is-pill .composer-plus {
+  order: 3;
+}
+
+.is-pill .pill-input {
+  order: 2;
+  flex: 1;
+  min-width: 0;
+  height: 100rpx;
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  padding: 16rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
-  background: #ffffff;
-  border-top: 1rpx solid #e7ebf0;
+  padding-left: 6rpx;
+  box-sizing: border-box;
 }
 
-.question-input {
+.pill-placeholder {
+  font-size: 32rpx;
+  line-height: 44rpx;
+  color: #999999;
+}
+
+/* 状态二：按住说话 */
+.is-voice .composer-kb {
+  width: 52rpx;
+}
+
+.voice-hold {
   flex: 1;
-  width: auto;
-  min-width: 0;
-  min-height: 64rpx;
-  max-height: 200rpx;
+  height: 100rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50rpx;
+}
+
+.voice-hold-text {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1a1a1a;
+  letter-spacing: 1rpx;
+}
+
+/* 按住后区域整体高亮，确认正在录音 */
+.voice-hold.is-recording {
+  background: rgba(43, 173, 103, 0.14);
+  box-shadow: inset 0 0 0 2rpx rgba(43, 173, 103, 0.45);
+}
+
+.voice-hold.is-recording .voice-hold-text {
+  color: #1f9a56;
+}
+
+.voice-hold.is-transcribing .voice-hold-text {
+  color: #999999;
+  font-weight: 400;
+}
+
+/* 状态三：展开卡片（输入框在上，工具行在下） */
+.is-card .question-input {
+  width: 100%;
+  /* 先给单行高度兜底：auto-height 生效前避免 textarea 以默认大高度（约 150px）渲染造成闪高 */
+  height: 72rpx;
+  min-height: 72rpx;
+  max-height: 220rpx;
   margin: 0;
-  padding: 14rpx 20rpx;
+  padding: 14rpx 28rpx;
   box-sizing: border-box;
+  font-size: 32rpx;
+  line-height: 44rpx;
+  color: #1a1a1a;
+  background: transparent;
+  overflow-y: auto;
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  margin-top: 8rpx;
+  padding: 0 12rpx 0 12rpx;
+  height: 84rpx;
+}
+
+.composer-toolbar .composer-icon {
+  width: 60rpx;
+  height: 84rpx;
+}
+
+/* 加号与发送按钮拉开距离，避免误触发送 */
+.composer-toolbar .send-button {
+  margin-left: 28rpx;
+}
+
+.composer-spacer {
+  flex: 1;
+}
+
+.composer-thumbs {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  margin-left: 8rpx;
+}
+
+.composer-thumb {
+  position: relative;
+  width: 56rpx;
+  height: 56rpx;
+}
+
+.composer-thumb-img {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 12rpx;
+  display: block;
+}
+
+.thumb-remove {
+  position: absolute;
+  top: -10rpx;
+  right: -10rpx;
+  width: 28rpx;
+  height: 28rpx;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffffff;
+  font-size: 22rpx;
+  line-height: 28rpx;
+  text-align: center;
 }
 
 .send-button {
@@ -671,9 +974,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 64rpx;
-  height: 64rpx;
-  min-width: 64rpx;
+  width: 52rpx;
+  height: 52rpx;
+  min-width: 52rpx;
   margin: 0;
   padding: 0;
   border-radius: 50%;
@@ -683,26 +986,22 @@
   line-height: 1;
 }
 
-.send-button::after {
-  border: none;
-}
-
 .send-button.disabled-button {
-  background: #c9cdd4;
+  background: #cccccc;
 }
 
-.send-button .send-icon {
-  color: #ffffff;
-  font-size: 32rpx;
-  font-weight: 700;
-  line-height: 1;
-  transform: translateY(-2rpx);
+.send-icon {
+  width: 28rpx;
+  height: 28rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjEuNSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PHBhdGggZD0iTTEyIDMuNSAyMC41IDIwIDEyIDE2LjUgMy41IDIweiIvPjwvc3ZnPg==");
 }
 
-.stop-button {
-  background: #f05a5a;
-}
-
-.stop-button .send-icon {
-  font-size: 28rpx;
+.stop-icon {
+  width: 18rpx;
+  height: 18rpx;
+  border-radius: 4rpx;
+  background: #ffffff;
 }
