@@ -4,7 +4,10 @@ const {
   saveAuth,
   clearAuth,
   clearToken,
-  isLoggedIn
+  isLoggedIn,
+  isLoggedOut,
+  markLoggedOut,
+  clearLoggedOut
 } = require("./config");
 const { t } = require("./i18n");
 
@@ -246,7 +249,11 @@ function wxLogin() {
 }
 
 // ensureLogin 确保本地有未过期票据；缺失或过期时静默重新登录。
-async function ensureLogin() {
+// 用户主动退出后禁止静默登录，只有显式传 force（用户点击登录）才允许换票。
+async function ensureLogin(force) {
+  if (!force && isLoggedOut()) {
+    throw new Error(t("loginRequired"));
+  }
   const auth = getAuth();
   if (auth.token && !isTokenExpired(auth)) {
     return auth.token;
@@ -372,6 +379,7 @@ function requestStream(path, options = {}) {
 
 function logout() {
   clearAuth();
+  markLoggedOut();
 }
 
 function listKnowledgeBases() {
@@ -495,9 +503,14 @@ function getUsage(params) {
   return request("/api/v1/wemini/usage", { data: params || {} });
 }
 
+// getUsageBill 拉取当前用户某天 Token 账单（按问答轮次汇总）；params 可传 { date: "YYYY-MM-DD" }，默认今天。
+function getUsageBill(params) {
+  return request("/api/v1/wemini/usage/bill", { data: params || {} });
+}
+
 // applyProfile 把后端资料回填到本地登录态（脱敏手机号 / 头像）。
 function applyProfile(data) {
-  if (!data) {
+  if (!data || isLoggedOut()) {
     return;
   }
   saveAuth({
@@ -517,15 +530,23 @@ async function fetchProfile() {
 // loginByWechatPhone 一键授权登录：先确保有 BFF 票据，再用 getPhoneNumber 回调
 // 里的动态 code 换号绑号，回包脱敏号写入本地。
 async function loginByWechatPhone(code) {
-  await ensureLogin();
-  const resp = await bindPhone(code);
-  applyProfile((resp && resp.data) || {});
-  return resp;
+  // 用户显式登录：允许换票；换票成功后清退出标记，绑定失败则恢复退出态。
+  await ensureLogin(true);
+  clearLoggedOut();
+  try {
+    const resp = await bindPhone(code);
+    applyProfile((resp && resp.data) || {});
+    return resp;
+  } catch (error) {
+    markLoggedOut();
+    throw error;
+  }
 }
 
 // loginWithPhoneMock 短信验证码登录的前端占位：后端短信通道就绪前，本地校验通过
 // 即写入 mock 登录态；不向后端发送手机号或验证码。
 function loginWithPhoneMock(phone) {
+  clearLoggedOut();
   const masked = maskPhone(phone);
   saveAuth({
     token: `mock-${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -765,6 +786,7 @@ module.exports = {
   updateProfile,
   bindPhone,
   getUsage,
+  getUsageBill,
   fetchProfile,
   loginByWechatPhone,
   loginWithPhoneMock,

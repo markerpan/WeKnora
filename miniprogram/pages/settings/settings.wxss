@@ -4,8 +4,31 @@
 
 /* 今日用量 */
 .usage-card {
-  background: linear-gradient(135deg, #0d3b2a 0%, #078a48 100%);
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  background: #2BAD67;
   border: none;
+}
+
+.usage-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.usage-card-body .card-label {
+  margin-bottom: 12rpx;
+}
+
+.usage-arrow {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 36rpx;
+  line-height: 1;
 }
 
 .card-label {
@@ -42,7 +65,7 @@
 }
 
 .sub-value-dark {
-  color: #0d3b2a;
+  color: #2BAD67;
 }
 
 
@@ -64,7 +87,7 @@
 }
 
 .usage-number-dark {
-  color: #0d3b2a;
+  color: #2BAD67;
 }
 
 .usage-card .usage-number {
@@ -89,8 +112,8 @@
 }
 
 .chip-active {
-  background: #07c05f;
-  border-color: #07c05f;
+  background: #2BAD67;
+  border-color: #2BAD67;
   color: #ffffff;
   font-weight: 600;
 }

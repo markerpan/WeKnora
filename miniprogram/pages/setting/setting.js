@@ -3,6 +3,7 @@ const { getLocale, getMessages, setLocale, t } = require("../../utils/i18n");
 const {
   logout,
   fetchProfile,
+  updateProfile,
   uploadAvatar,
   loadAvatarLocal
 } = require("../../utils/request");
@@ -23,7 +24,14 @@ Page({
     logoutText: "",
     profileNickname: "",
     phoneLabel: "",
-    nicknameUnset: ""
+    nicknameUnset: "",
+    // 修改昵称弹框
+    nicknameEditing: false,
+    nicknameDraft: "",
+    nicknameEditTitle: "",
+    nicknamePlaceholder: "",
+    cancelText: "",
+    saveText: ""
   },
 
   onLoad() {
@@ -34,6 +42,15 @@ Page({
   onShow() {
     this.refreshI18n();
     this.loadProfile();
+    this.bindPrivacyModal();
+  },
+
+  // 当前可见页注册隐私弹窗，避免弹窗挂到后台页面导致看不见。
+  bindPrivacyModal() {
+    const privacy = this.selectComponent("#privacyModal");
+    if (privacy) {
+      privacy.register();
+    }
   },
 
   refreshI18n() {
@@ -54,7 +71,11 @@ Page({
       logoutText: m.logoutText,
       profileNickname: m.profileNickname,
       phoneLabel: m.phoneLabel,
-      nicknameUnset: m.nicknameUnset
+      nicknameUnset: m.nicknameUnset,
+      nicknameEditTitle: m.nicknameEditTitle,
+      nicknamePlaceholder: m.nicknamePlaceholder,
+      cancelText: m.batchCancel,
+      saveText: m.saveProfile
     });
   },
 
@@ -100,6 +121,54 @@ Page({
     } catch (error) {
       wx.showToast({ title: t("avatarUploadFailed"), icon: "none" });
     }
+  },
+
+  // 昵称旁的编辑按钮：打开修改弹框并回填当前昵称
+  openNicknameEdit() {
+    this.setData({ nicknameEditing: true, nicknameDraft: this.data.nickname || "" });
+  },
+
+  closeNicknameEdit() {
+    this.setData({ nicknameEditing: false });
+  },
+
+  noop() {},
+
+  onNicknameDraftInput(event) {
+    this.setData({ nicknameDraft: (event.detail.value || "").slice(0, 20) });
+  },
+
+  // type=nickname 审核结果；timeout 不拦，pass=false 清空并提示
+  onNicknameDraftReview(event) {
+    const detail = event.detail || {};
+    if (detail.timeout) {
+      return;
+    }
+    if (!detail.pass) {
+      this.setData({ nicknameDraft: "" });
+      wx.showToast({ title: t("nicknameReviewFail"), icon: "none" });
+    }
+  },
+
+  async saveNickname() {
+    const value = (this.data.nicknameDraft || "").trim();
+    if (!value) {
+      wx.showToast({ title: t("nicknameEmpty"), icon: "none" });
+      return;
+    }
+    try {
+      await updateProfile({ nickname: value });
+      await fetchProfile();
+    } catch (error) {
+      wx.showToast({ title: t("nicknameSaveFail"), icon: "none" });
+      return;
+    }
+    const auth = getAuth();
+    this.setData({
+      nickname: auth.nickname || value,
+      nicknameEditing: false
+    });
+    wx.showToast({ title: t("profileSaved"), icon: "success" });
   },
 
   onLanguageChange(event) {

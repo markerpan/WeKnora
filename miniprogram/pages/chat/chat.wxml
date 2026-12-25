@@ -1,28 +1,24 @@
 <view class="page chat-page">
-  <view class="chat-header">
-    <view class="header-side" bindtap="toggleHistory">
-      <view class="icon icon-history"></view>
-      <text class="header-label">{{historyEntry}}</text>
+  <view class="history-drawer {{historyOpen ? 'open' : ''}}">
+    <view class="drawer-top">
+      <view class="new-chat-btn" bindtap="newChat">
+        <view class="icon icon-plus"></view>
+        <text class="new-chat-label">{{newChatEntry}}</text>
+      </view>
     </view>
-    <view class="header-title">{{currentTitle}}</view>
-    <view class="header-side" bindtap="newChat">
-      <view class="icon icon-plus"></view>
-      <text class="header-label">{{newChatEntry}}</text>
-    </view>
-  </view>
-
-  <view wx:if="{{historyOpen}}" class="history-mask" bindtap="closeHistory">
-    <view class="history-panel" catchtap="noop">
+    <scroll-view class="history-scroll" scroll-y enhanced show-scrollbar="{{false}}" scroll-into-view="{{historyScrollIntoView}}" scroll-with-animation>
       <view wx:if="{{!sessionGroups.length}}" class="history-empty">{{sessionsEmpty}}</view>
       <block wx:for="{{sessionGroups}}" wx:key="key" class="history-group">
         <view class="history-group-title">{{item.label}}</view>
-        <view wx:for="{{item.items}}" wx:for-item="session" wx:key="id" class="history-item {{session.selected ? 'selected' : ''}}">
+        <view wx:for="{{item.items}}" wx:for-item="session" wx:key="id" id="hist-{{session.id}}" class="history-item {{session.selected ? 'selected' : ''}} {{session.id === sessionId ? 'active' : ''}}">
           <view wx:if="{{batchMode}}" class="history-checkbox {{session.selected ? 'checked' : ''}}" catchtap="toggleBatchSelect" data-id="{{session.id}}">
             <text wx:if="{{session.selected}}" class="checkbox-check">✓</text>
           </view>
           <view class="history-main" catchtap="onHistoryItemTap" data-id="{{session.id}}">
             <view wx:if="{{!batchMode}}" class="icon icon-chat"></view>
             <text class="history-title">{{session.title}}</text>
+            <view wx:if="{{session.running}}" class="history-status history-running" aria-label="正在生成"></view>
+            <view wx:elif="{{session.unread}}" class="history-status history-unread" aria-label="有新回答"></view>
           </view>
           <view wx:if="{{!batchMode}}" class="history-more" catchtap="onToggleMenu" data-id="{{session.id}}">
             <view class="icon icon-more"></view>
@@ -51,20 +47,28 @@
           </view>
         </view>
       </block>
-      <view wx:if="{{batchMode}}" class="batch-bar">
-        <view class="batch-bar-left" catchtap="toggleSelectAll">
-          <view class="history-checkbox {{batchSelected.length === sessions.length && sessions.length > 0 ? 'checked' : ''}}">
-            <text wx:if="{{batchSelected.length === sessions.length && sessions.length > 0}}" class="checkbox-check">✓</text>
-          </view>
-          <text class="batch-bar-label">{{batchSelectAll}}</text>
+    </scroll-view>
+    <view wx:if="{{batchMode}}" class="batch-bar">
+      <view class="batch-bar-left" catchtap="toggleSelectAll">
+        <view class="history-checkbox {{batchSelected.length === sessions.length && sessions.length > 0 ? 'checked' : ''}}">
+          <text wx:if="{{batchSelected.length === sessions.length && sessions.length > 0}}" class="checkbox-check">✓</text>
         </view>
-        <view class="batch-bar-right">
-          <view class="batch-cancel" catchtap="exitBatchMode">{{batchCancel}}</view>
-          <view class="batch-delete" catchtap="batchDelete">{{batchDelete}}({{batchSelected.length}})</view>
-        </view>
+        <text class="batch-bar-label">{{batchSelectAll}}</text>
+      </view>
+      <view class="batch-bar-right">
+        <view class="batch-cancel" catchtap="exitBatchMode">{{batchCancel}}</view>
+        <view class="batch-delete" catchtap="batchDelete">{{batchDelete}}({{batchSelected.length}})</view>
       </view>
     </view>
   </view>
+
+  <view class="chat-main {{historyOpen ? 'pushed' : ''}}">
+    <view class="chat-header">
+      <view class="hamburger-btn" bindtap="toggleHistory">
+        <view class="icon icon-menu"></view>
+      </view>
+      <view class="header-title">{{currentTitle}}</view>
+    </view>
 
   <scroll-view
     class="message-scroll"
@@ -75,7 +79,7 @@
     scroll-with-animation
     bindscroll="onMessageScroll"
   >
-    <view wx:if="{{!messages.length && !loading}}" class="empty">{{noMessages}}</view>
+    <view wx:if="{{!messages.length && !loading && !loadingHistory}}" class="empty">{{noMessages}}</view>
 
     <view
       wx:for="{{messages}}"
@@ -123,21 +127,23 @@
             </view>
           </block>
         </view>
-        <view
-          class="copy-row {{item.isUser ? 'copy-row-right' : 'copy-row-left'}}"
-        >
-          <view class="action-btn" catchtap="copyMessage" data-id="{{item.id}}">
-            <view class="copy-icon"></view>
-          </view>
-          <view
-            wx:if="{{!item.isUser}}"
-            class="action-btn resend-btn"
-            catchtap="resendMessage"
-            data-id="{{item.id}}"
-          >
-            <view class="resend-icon"></view>
-          </view>
+      </view>
+      <view
+        class="copy-row {{item.isUser ? 'copy-row-right' : 'copy-row-left'}}"
+      >
+        <text wx:if="{{item.isUser && item.timeText}}" class="message-time">{{item.timeText}}</text>
+        <view class="action-btn" catchtap="copyMessage" data-id="{{item.id}}">
+          <view class="copy-icon"></view>
         </view>
+        <view
+          wx:if="{{!item.isUser}}"
+          class="action-btn resend-btn"
+          catchtap="resendMessage"
+          data-id="{{item.id}}"
+        >
+          <view class="resend-icon"></view>
+        </view>
+        <text wx:if="{{!item.isUser && item.timeText}}" class="message-time">{{item.timeText}}</text>
       </view>
     </view>
   </scroll-view>
@@ -165,14 +171,17 @@
       maxlength="2000"
     />
     <button
-      class="send-button {{streaming ? 'stop-button' : (!canSend || loading ? 'disabled-button' : '')}}"
+      class="send-button {{streaming ? 'stop-button' : (!canSend || loading || loadingHistory ? 'disabled-button' : '')}}"
       bindtap="onSendOrStop"
-      disabled="{{!streaming && (!canSend || loading)}}"
+      disabled="{{!streaming && (!canSend || loading || loadingHistory)}}"
       aria-label="{{streaming ? stopText : askText}}"
     >
       <text class="send-icon">{{streaming ? '■' : '↑'}}</text>
     </button>
   </view>
+  </view>
+
+  <view wx:if="{{historyOpen}}" class="push-mask" bindtap="closeHistory"></view>
 
   <login-sheet id="loginSheet" bind:success="onLoggedIn" />
   <privacy-modal id="privacyModal" />

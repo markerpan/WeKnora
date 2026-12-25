@@ -1,16 +1,15 @@
 {
   "pages": [
     "pages/chat/chat",
-    "pages/index/index",
-    "pages/sessions/sessions",
     "pages/settings/settings",
     "pages/agreement/agreement",
-    "pages/setting/setting"
+    "pages/setting/setting",
+    "pages/usage-bill/usage-bill"
   ],
   "__usePrivacyCheck__": true,
   "window": {
     "navigationBarTitleText": "ELara",
-    "navigationBarBackgroundColor": "#0d3b2a",
+    "navigationBarBackgroundColor": "#2BAD67",
     "navigationBarTextStyle": "white",
     "backgroundColor": "#f3f3f3"
   },
@@ -21,7 +20,7 @@
   },
   "tabBar": {
     "color": "#8b8b8b",
-    "selectedColor": "#07c05f",
+    "selectedColor": "#2BAD67",
     "backgroundColor": "#ffffff",
     "borderStyle": "white",
     "list": [

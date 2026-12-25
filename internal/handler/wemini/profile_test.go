@@ -29,6 +29,8 @@ type fakeProfileService struct {
 	avatarRC   io.ReadCloser
 	usageStart string
 	usageEnd   string
+	billDate   string
+	usageBill  *wemini.UsageBillView
 }
 
 func (f *fakeProfileService) GetProfile(_ context.Context, caller wemini.Caller) (*wemini.ProfileView, error) {
@@ -72,6 +74,14 @@ func (f *fakeProfileService) Usage(
 	return f.usage, f.err
 }
 
+func (f *fakeProfileService) UsageBill(
+	_ context.Context, caller wemini.Caller, date string,
+) (*wemini.UsageBillView, error) {
+	f.caller = caller
+	f.billDate = date
+	return f.usageBill, f.err
+}
+
 func renderErrors(c *gin.Context) {
 	c.Next()
 	if len(c.Errors) == 0 {
@@ -105,6 +115,7 @@ func testRouter(f *fakeProfileService, withIdentity bool) *gin.Engine {
 	r.POST("/wemini/profile/avatar", h.UploadAvatar)
 	r.GET("/wemini/avatar", h.Avatar)
 	r.GET("/wemini/usage", h.Usage)
+	r.GET("/wemini/usage/bill", h.UsageBill)
 	return r
 }
 
@@ -186,6 +197,37 @@ func TestUsageWithoutRangePassesEmptyDates(t *testing.T) {
 	assert.Empty(t, f.usageStart)
 	assert.Empty(t, f.usageEnd)
 	assert.JSONEq(t, `{"success":true,"data":{"today_tokens":0,"total_tokens":0}}`, w.Body.String())
+}
+
+func TestUsageBill(t *testing.T) {
+	f := &fakeProfileService{usageBill: &wemini.UsageBillView{
+		Date:        "2026-12-25",
+		TotalTokens: 24243,
+		Rounds:      []wemini.UsageRoundView{{Time: "09:35", Tokens: 24243}},
+	}}
+	r := testRouter(f, true)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/wemini/usage/bill?date=2026-12-25", nil))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "2026-12-25", f.billDate)
+	assert.Contains(t, w.Body.String(), `"total_tokens":24243`)
+	assert.Contains(t, w.Body.String(), `"other_tokens":0`)
+}
+
+func TestUsageBillDefaultsToTodayAndRejectsBadDate(t *testing.T) {
+	f := &fakeProfileService{usageBill: &wemini.UsageBillView{}}
+	r := testRouter(f, true)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/wemini/usage/bill", nil))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Empty(t, f.billDate)
+
+	f.err = apperrors.NewBadRequestError("invalid date, expected YYYY-MM-DD")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/wemini/usage/bill?date=bad", nil))
+	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 }
 
 func TestMissingIdentityIsUnauthorized(t *testing.T) {

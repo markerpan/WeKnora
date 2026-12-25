@@ -36,10 +36,10 @@ function formatTokens(n) {
   return sign + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-// 数字过长时按内容宽度缩小字号：卡片内容宽约 630rpx，粗体数字约 0.62em、逗号约 0.32em，
+// 数字过长时按内容宽度缩小字号：右侧留出箭头位后卡片内容宽约 580rpx，粗体数字约 0.62em、逗号约 0.32em，
 // 不换行、不截断，字号下限 24rpx。
 const NUMBER_BASE_FONT = 76;
-const NUMBER_MAX_WIDTH = 620;
+const NUMBER_MAX_WIDTH = 570;
 const NUMBER_MIN_FONT = 24;
 
 function fitNumberFont(text) {
@@ -60,6 +60,8 @@ Page({
     loggedIn: false,
     avatar: "",
     phone: "",
+    nickname: "",
+    nicknameUnset: "",
     rangeOptions: [],
     currentRange: "all",
     customStart: "",
@@ -95,7 +97,8 @@ Page({
       usageTotal: m.usageTotal,
       rangeStart: m.rangeStart,
       rangeEnd: m.rangeEnd,
-      usageEmpty: m.usageEmpty
+      usageEmpty: m.usageEmpty,
+      nicknameUnset: m.nicknameUnset
     });
     applyTabBar(locale);
     applyNavTitle("navSettings", locale);
@@ -103,7 +106,7 @@ Page({
 
   async loadProfile() {
     if (!isLoggedIn()) {
-      this.setData({ loggedIn: false, avatar: "", phone: "" });
+      this.setData({ loggedIn: false, avatar: "", phone: "", nickname: "" });
       return;
     }
     try {
@@ -112,13 +115,14 @@ Page({
       // 拉取失败时回退本地已存资料，不阻断页面
     }
     if (!isLoggedIn()) {
-      this.setData({ loggedIn: false, avatar: "", phone: "" });
+      this.setData({ loggedIn: false, avatar: "", phone: "", nickname: "" });
       return;
     }
     const auth = getAuth();
     this.setData({
       loggedIn: true,
-      phone: auth.maskedPhone
+      phone: auth.maskedPhone,
+      nickname: auth.nickname || ""
     });
     // 头像经本地文件渲染：真机 <image> 不支持加载 HTTP 图片。
     const avatar = await loadAvatarLocal(auth.avatar);
@@ -187,6 +191,11 @@ Page({
       return;
     }
     wx.navigateTo({ url: "/pages/setting/setting" });
+  },
+
+  // 今日 Token 用量卡片入口：进入今日 Token 账单页（账单明细逻辑待实现）。
+  openUsageBill() {
+    wx.navigateTo({ url: "/pages/usage-bill/usage-bill" });
   },
 
   // 登录弹层成功回调：刷新资料与用量。

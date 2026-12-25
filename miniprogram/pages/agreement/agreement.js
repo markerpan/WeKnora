@@ -60,5 +60,12 @@ Page({
     const pack = (CONTENT[locale] || CONTENT.zh)[type];
     this.setData({ title: pack.title, paragraphs: pack.paragraphs });
     wx.setNavigationBarTitle({ title: pack.title });
+  },
+
+  onShow() {
+    const privacy = this.selectComponent("#privacyModal");
+    if (privacy) {
+      privacy.register();
+    }
   }
 });

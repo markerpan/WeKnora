@@ -4,7 +4,7 @@
   right: 0;
   top: 0;
   bottom: 0;
-  z-index: 1000;
+  z-index: 10000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -37,7 +37,7 @@
 }
 
 .privacy-link {
-  color: #078a48;
+  color: #2BAD67;
 }
 
 .privacy-btn-group {
@@ -70,6 +70,6 @@
 }
 
 .privacy-btn-agree {
-  background: #07c05f;
+  background: #2BAD67;
   color: #ffffff;
 }

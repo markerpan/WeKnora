@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "今日 Token 账单",
+  "usingComponents": {
+    "privacy-modal": "/components/privacy-modal/privacy-modal"
+  }
+}

@@ -5,6 +5,9 @@ const PRODUCTION_BASE_URL = "http://192.168.0.105:8090";
 
 const STORAGE_KEY = "elara_settings";
 const AUTH_STORAGE_KEY = "elara_auth";
+// 用户主动退出标记：与票据分开存，clearAuth 不会清掉它，
+// 用于阻止静默登录把“已退出”状态又写回登录态。
+const LOGGED_OUT_KEY = "elara_logged_out";
 
 function normalizeBaseUrl(baseUrl) {
   if (!baseUrl || typeof baseUrl !== "string") {
@@ -57,8 +60,25 @@ function saveAuth(auth = {}) {
   return next;
 }
 
+// isLoggedOut 是否处于用户主动退出态。
+function isLoggedOut() {
+  return wx.getStorageSync(LOGGED_OUT_KEY) === true;
+}
+
+function markLoggedOut() {
+  wx.setStorageSync(LOGGED_OUT_KEY, true);
+}
+
+function clearLoggedOut() {
+  wx.removeStorageSync(LOGGED_OUT_KEY);
+}
+
 // 是否已登录：以本地是否存有脱敏手机号为准（token 由 wx.login 静默换取，不代表用户已授权）。
+// 主动退出后一律视为未登录。
 function isLoggedIn() {
+  if (isLoggedOut()) {
+    return false;
+  }
   const auth = getAuth();
   return Boolean(auth.maskedPhone);
 }
@@ -117,6 +137,7 @@ function saveSettings(settings) {
 module.exports = {
   STORAGE_KEY,
   AUTH_STORAGE_KEY,
+  LOGGED_OUT_KEY,
   PRODUCTION_BASE_URL,
   getProductionBaseUrl,
   getAuth,
@@ -124,6 +145,9 @@ module.exports = {
   clearAuth,
   clearToken,
   isLoggedIn,
+  isLoggedOut,
+  markLoggedOut,
+  clearLoggedOut,
   getSettings,
   normalizeBaseUrl,
   normalizeLocale,

@@ -113,7 +113,7 @@
 .other-link {
   margin-top: 28rpx;
   text-align: center;
-  color: #07c05f;
+  color: #2BAD67;
   font-size: 28rpx;
 }
 
@@ -141,7 +141,7 @@
 
 .code-btn {
   flex-shrink: 0;
-  color: #07c05f;
+  color: #2BAD67;
   font-size: 26rpx;
   padding: 0 8rpx;
 }
@@ -155,7 +155,7 @@
   height: 96rpx;
   line-height: 96rpx;
   border-radius: 999rpx;
-  background: #07c05f;
+  background: #2BAD67;
   color: #ffffff;
   font-size: 32rpx;
   font-weight: 600;
@@ -184,8 +184,8 @@
 }
 
 .checkbox.checked {
-  background: #07c05f;
-  border-color: #07c05f;
+  background: #2BAD67;
+  border-color: #2BAD67;
   position: relative;
 }
 
@@ -208,5 +208,5 @@
 }
 
 .link {
-  color: #07c05f;
+  color: #2BAD67;
 }

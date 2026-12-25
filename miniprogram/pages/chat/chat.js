@@ -28,6 +28,8 @@ const INITIAL_VISIBLE_ROUNDS = 3;
 const INITIAL_FETCH_LIMIT = 8;
 const OLDER_FETCH_LIMIT = 6;
 const LAZY_LOAD_TOP_THRESHOLD = 60;
+// 流式回答的渲染节流间隔：answer 增量只积累文本，定时统一渲染一次，避免每帧全量重绘拖死主线程。
+const STREAM_RENDER_INTERVAL = 120;
 
 // 计算“最近 rounds 轮”的起始下标（每轮以一条 user 消息开头）。
 function latestRoundsStartIndex(rawMessages, rounds) {
@@ -169,6 +171,23 @@ function buildSessionGroups(sessions) {
     }));
 }
 
+// 消息时间展示格式：12月22日 23:59:30
+function formatMessageTime(value) {
+  if (!value) {
+    return "";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const hour = String(date.getHours()).padStart(2, "0");
+  const minute = String(date.getMinutes()).padStart(2, "0");
+  const second = String(date.getSeconds()).padStart(2, "0");
+  return `${month}月${day}日 ${hour}:${minute}:${second}`;
+}
+
 function toViewMessage(message, index) {
   const role = message.role || message.type || "assistant";
   const isUser = role === "user" || role === "human";
@@ -186,6 +205,13 @@ function toViewMessage(message, index) {
       failed: false
     }))
     .filter((img) => img.handle);
+  // 发送用 created_at；回答用 updated_at（后端 completeAssistantMessage 落库时写入的完成时间），
+  // 未完成的回答不显示时间，避免把提问时刻误当成回答时间。
+  const timeText = isUser
+    ? formatMessageTime(message.created_at || "")
+    : message.is_completed === false
+      ? ""
+      : formatMessageTime(message.updated_at || message.created_at || "");
   return {
     id: message.id || `history-${index}`,
     role,
@@ -195,9 +221,12 @@ function toViewMessage(message, index) {
     sessionId: message.session_id || "",
     messageId: message.id || "",
     createdAt: message.created_at || "",
+    timeText,
     imageList,
     error: false,
-    pending: false
+    pending: false,
+    // 生成中的占位回答：is_completed=false，用于切回正在生成的会话时认领占位气泡。
+    completed: message.is_completed !== false
   };
 }
 
@@ -217,6 +246,7 @@ Page({
     messages: [],
     query: "",
     loading: false,
+    loadingHistory: false,
     streaming: false,
     sessionId: "",
     selectedKnowledgeBaseId: "",
@@ -229,6 +259,7 @@ Page({
     lastQuery: "",
     canSend: false,
     historyOpen: false,
+    historyScrollIntoView: "",
     sessions: [],
     sessionGroups: [],
     activeMenuId: "",
@@ -240,16 +271,19 @@ Page({
     images: []
   },
 
-  streamTask: null,
-  parser: null,
-  assistantMessageId: "",
   pendingSessionId: "",
+  // 每个会话各自独立的流式生成任务（key = sessionId）：切换会话不中止，后台继续累积答案。
+  jobs: {},
+  // 已生成完成但用户尚未点开查看的会话，列表上显示未读圆点。
+  unreadSessions: {},
 
   applyI18n() {
     this.setData(buildViewModel());
   },
 
   onLoad(options = {}) {
+    this.jobs = {};
+    this.unreadSessions = {};
     this.applyI18n();
     this.pendingSessionId = options.sessionId || "";
   },
@@ -279,7 +313,7 @@ Page({
   },
 
   onUnload() {
-    this.abortStream();
+    this.abortAllStreams();
   },
 
   onQueryInput(event) {
@@ -384,14 +418,31 @@ Page({
     if (open && !requireLogin()) {
       return;
     }
-    this.setData({ historyOpen: open });
+    this.setData({ historyOpen: open, historyScrollIntoView: "" });
     if (open) {
       this.loadSessions();
+      this.scrollToActiveHistory();
     }
   },
 
   closeHistory() {
-    this.setData({ historyOpen: false, activeMenuId: "", menuUp: false, menuStyle: "" });
+    this.setData({ historyOpen: false, historyScrollIntoView: "", activeMenuId: "", menuUp: false, menuStyle: "" });
+  },
+
+  // 当前会话在长列表中定位：等抽屉展开/列表渲染后再滚动到对应项。
+  scrollToActiveHistory() {
+    const id = this.data.sessionId;
+    if (!id) {
+      return;
+    }
+    setTimeout(() => {
+      if (!this.data.historyOpen) {
+        return;
+      }
+      this.setData({ historyScrollIntoView: "" }, () => {
+        this.setData({ historyScrollIntoView: `hist-${id}` });
+      });
+    }, 80);
   },
 
   noop() {},
@@ -414,12 +465,27 @@ Page({
         isPinned: Boolean(item.is_pinned),
         selected: Boolean(prevSelected[item.id]),
         updatedAt: item.updated_at || "",
-        createdAt: item.created_at || ""
+        createdAt: item.created_at || "",
+        running: Boolean(this.jobs && this.jobs[item.id]),
+        unread: Boolean(this.unreadSessions && this.unreadSessions[item.id])
       }));
       this.setData({ sessions, sessionGroups: buildSessionGroups(sessions) });
+      if (this.data.historyOpen) {
+        this.scrollToActiveHistory();
+      }
     } catch (error) {
       // 列表加载失败不阻塞问答页
     }
+  },
+
+  // 生成任务开始/结束、会话被查看后，同步列表上的 loading 与未读圆点。
+  syncSessionBadges() {
+    const sessions = (this.data.sessions || []).map((item) => ({
+      ...item,
+      running: Boolean(this.jobs && this.jobs[item.id]),
+      unread: Boolean(this.unreadSessions && this.unreadSessions[item.id])
+    }));
+    this.setData({ sessions, sessionGroups: buildSessionGroups(sessions) });
   },
 
   // 登录弹层成功回调：刷新历史会话列表。
@@ -571,6 +637,7 @@ Page({
         if (!res.confirm) return;
         try {
           await clearSessionMessages(target.id);
+          this.abortJob(target.id);
           if (this.data.sessionId === target.id) {
             this.setData({ messages: [], lastQuery: "" });
           }
@@ -593,6 +660,8 @@ Page({
         }
         try {
           await deleteSession(target.id);
+          // 删掉的会话若仍在后台生成，一并停掉，避免任务继续写已删除的数据。
+          this.abortJob(target.id);
           const sessions = this.data.sessions.filter((item) => item.id !== target.id);
           this.setData({ sessions, sessionGroups: buildSessionGroups(sessions) });
           if (this.data.sessionId === target.id) {
@@ -670,6 +739,7 @@ Page({
         if (!res.confirm) return;
         try {
           await batchDeleteSessions(ids);
+          ids.forEach((id) => this.abortJob(id));
           const sessions = this.data.sessions
             .filter((item) => !ids.includes(item.id))
             .map((item) => ({ ...item, selected: false }));
@@ -691,12 +761,12 @@ Page({
   },
 
   newChat() {
-    this.abortStream();
     this.setData({
       sessionId: "",
       messages: [],
       query: "",
       loading: false,
+      loadingHistory: false,
       streaming: false,
       scrollToId: "",
       stickToBottom: true,
@@ -704,11 +774,84 @@ Page({
       loadingOlder: false,
       lastQuery: "",
       currentTitle: "",
-      images: []
+      images: [],
+      historyOpen: false,
+      activeMenuId: "",
+      menuUp: false,
+      menuStyle: ""
     });
     this._oldestCursor = "";
     this._loadingOlder = false;
     this._olderLoadArmedAt = 0;
+  },
+
+  // 切回一个仍在生成（或刚生成了答案）的会话时，把后台任务的答案挂到对应的助手气泡上。
+  attachJobToMessages(job, messages) {
+    const content = job.answer || "";
+    const html = content.trim() ? renderMarkdown(content) : "";
+    const pending = !job.finished && !content.trim();
+    let index = -1;
+    // 1) 优先按后端 assistant message id 匹配
+    if (job.assistantMessageId) {
+      index = messages.findIndex(
+        (m) => !m.isUser && m.messageId && m.messageId === job.assistantMessageId
+      );
+    }
+    // 2) 其次认领最后一条尚未完成的占位回答（is_completed=false 或内容为空）
+    if (index < 0) {
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        const m = messages[i];
+        if (m.isUser) {
+          break;
+        }
+        if (m.completed === false || !String(m.content || "").trim()) {
+          index = i;
+        }
+        break;
+      }
+    }
+    if (index >= 0) {
+      const target = messages[index];
+      // 接管后沿用该气泡的 id，后台 chunk 继续回写时按当前 messages 就能定位。
+      job.localAssistantId = target.id;
+      messages[index] = {
+        ...target,
+        content,
+        html,
+        pending,
+        error: Boolean(job.error),
+        timeText: job.finished ? formatMessageTime(new Date()) : ""
+      };
+      return;
+    }
+    // 3) 历史里还没落库本轮消息：按后台任务补上用户问题和助手气泡
+    const last = messages[messages.length - 1];
+    const queryText = String(job.query || "").trim();
+    if (!last || !last.isUser || String(last.content || "").trim() !== queryText) {
+      const userMsg = this.buildLocalMessage({
+        role: "user",
+        isUser: true,
+        content: job.query || "",
+        error: false,
+        pending: false,
+        sessionId: job.sessionId,
+        imageList: []
+      });
+      job.localUserId = userMsg.id;
+      messages.push(userMsg);
+    }
+    const assistantMsg = this.buildLocalMessage({
+      role: "assistant",
+      isUser: false,
+      content,
+      error: Boolean(job.error),
+      pending,
+      timeText: job.finished ? formatMessageTime(new Date()) : "",
+      sessionId: job.sessionId,
+      messageId: job.assistantMessageId || ""
+    });
+    job.localAssistantId = assistantMsg.id;
+    messages.push(assistantMsg);
   },
 
   scrollToBottom() {
@@ -723,13 +866,21 @@ Page({
     if (!requireLogin()) {
       return;
     }
-    this.abortStream();
+    // 切换会话不中止任何正在生成的回答：后台任务按 sessionId 独立运行。
     const target = this.data.sessions.find((item) => item.id === sessionId);
+    const job = this.jobs ? this.jobs[sessionId] : null;
+    // 用户点开会话即视为已查看，清掉未读圆点。
+    if (this.unreadSessions && this.unreadSessions[sessionId]) {
+      delete this.unreadSessions[sessionId];
+      this.syncSessionBadges();
+    }
     this._oldestCursor = "";
     this._loadingOlder = false;
     this.setData({
       sessionId,
-      loading: true,
+      loadingHistory: true,
+      loading: false,
+      streaming: Boolean(job && !job.finished),
       hasMoreHistory: false,
       loadingOlder: false,
       currentTitle: (target && target.title) || ""
@@ -745,6 +896,10 @@ Page({
       const visibleStart = latestRoundsStartIndex(raw, INITIAL_VISIBLE_ROUNDS);
       const visibleRaw = raw.slice(visibleStart);
       const messages = visibleRaw.map(toViewMessage);
+      // 该会话仍有后台生成任务：把已生成的答案挂回占位气泡，后续 chunk 继续写入。
+      if (job) {
+        this.attachJobToMessages(job, messages);
+      }
       const hasMoreHistory = visibleStart > 0 || raw.length >= INITIAL_FETCH_LIMIT;
       this._oldestCursor = visibleRaw.length ? visibleRaw[0].created_at || "" : "";
       // 打开后短时间内禁止顶部懒加载，避免首屏滚动到底部的过程误触发。
@@ -752,6 +907,7 @@ Page({
       this._fillLoop = 0;
       this.setData({
         messages,
+        streaming: Boolean(this.jobs && this.jobs[sessionId]),
         hasMoreHistory: hasMoreHistory && Boolean(this._oldestCursor),
         scrollToId: "",
         scrollTop: 0,
@@ -769,7 +925,7 @@ Page({
         showCancel: false
       });
     } finally {
-      this.setData({ loading: false });
+      this.setData({ loadingHistory: false });
     }
   },
 
@@ -925,21 +1081,40 @@ Page({
     if (!sessionId) {
       throw new Error(t("sessionIdMissing"));
     }
-    this.setData({ sessionId });
+    // 创建期间用户可能已切到别的会话，此时不再覆盖当前会话。
+    if (!this.data.sessionId) {
+      this.setData({ sessionId });
+    }
     return sessionId;
   },
 
-  appendMessage(message) {
+  buildLocalMessage(message) {
     const id = `local-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const createdAt = message.createdAt || new Date().toISOString();
+    const isUser = Boolean(message.isUser);
+    // 回答进行中不显示时间，等流结束/中断拿到完成时刻再补 timeText。
+    const timeText =
+      message.timeText !== undefined
+        ? message.timeText
+        : isUser
+          ? formatMessageTime(createdAt)
+          : "";
     const withHtml = {
       ...message,
-      id
+      id,
+      createdAt,
+      timeText
     };
     if (typeof withHtml.content === "string" && !withHtml.isUser) {
       withHtml.html = withHtml.content.trim()
         ? renderMarkdown(withHtml.content)
         : "";
     }
+    return withHtml;
+  },
+
+  appendMessage(message) {
+    const withHtml = this.buildLocalMessage(message);
     const current = Array.isArray(this.data.messages) ? this.data.messages : [];
     const next = [...current, withHtml];
     const patch = { messages: next };
@@ -947,7 +1122,7 @@ Page({
       patch.scrollTop = 999999;
     }
     this.setData(patch);
-    return id;
+    return withHtml.id;
   },
 
   updateMessage(id, patch) {
@@ -969,6 +1144,170 @@ Page({
       next.scrollTop = 999999;
     }
     this.setData(next);
+  },
+
+  // ---- 会话级流式任务管理 ----
+  // 每个会话的生成任务相互独立：切换到其他会话不终止它，后台继续累积答案并写回自己的会话。
+
+  clearJobTimer(job) {
+    if (job && job.renderTimer) {
+      clearTimeout(job.renderTimer);
+      job.renderTimer = null;
+    }
+  },
+
+  createStreamJob(sessionId, query, localAssistantId) {
+    return {
+      sessionId,
+      query: query || "",
+      localUserId: "",
+      localAssistantId: localAssistantId || "",
+      assistantMessageId: "",
+      answer: "",
+      streamError: "",
+      streamTask: null,
+      parser: null,
+      renderTimer: null,
+      finished: false,
+      aborted: false,
+      error: false
+    };
+  },
+
+  // 节流：答案增量只累加，按固定间隔统一更新一次当前会话的气泡显示。
+  scheduleJobRender(job) {
+    if (!job || job.renderTimer) {
+      return;
+    }
+    if (this.jobs[job.sessionId] !== job) {
+      return;
+    }
+    job.renderTimer = setTimeout(() => {
+      job.renderTimer = null;
+      this.renderJob(job);
+    }, STREAM_RENDER_INTERVAL);
+  },
+
+  // 把后台任务当前累积的答案写到当前正在查看的会话气泡上；若用户看着别的会话则只累积不渲染。
+  renderJob(job) {
+    if (!job || this.data.sessionId !== job.sessionId) {
+      return;
+    }
+    const current = Array.isArray(this.data.messages) ? this.data.messages : [];
+    const index = current.findIndex((item) => item && item.id === job.localAssistantId);
+    if (index < 0) {
+      return;
+    }
+    const answer = job.answer || "";
+    const html = answer.trim() ? renderMarkdown(answer) : "";
+    const messages = current.slice();
+    messages[index] = {
+      ...current[index],
+      content: answer,
+      html,
+      pending: !answer.trim(),
+      error: false
+    };
+    const patch = { messages };
+    if (this.data.stickToBottom) {
+      patch.scrollTop = 999999;
+    }
+    this.setData(patch);
+  },
+
+  // 任务完成（正常/失败）：用户正在查看则写回气泡；不在该会话则标记未读圆点。
+  finishJob(job, errorMessage) {
+    if (!job || this.jobs[job.sessionId] !== job) {
+      return;
+    }
+    this.clearJobTimer(job);
+    const answer = job.answer || "";
+    const errText = (errorMessage || job.streamError || "").trim();
+    let content = answer;
+    let isError = false;
+    if (errText) {
+      content = answer.trim() ? `${answer}\n\n${errText}` : errText;
+      isError = true;
+    }
+    if (!content.trim()) {
+      content = t("answerFailed");
+      isError = true;
+    }
+    job.finished = true;
+    job.error = isError;
+    delete this.jobs[job.sessionId];
+
+    if (this.data.sessionId === job.sessionId) {
+      const current = Array.isArray(this.data.messages) ? this.data.messages : [];
+      const index = current.findIndex((item) => item && item.id === job.localAssistantId);
+      if (index >= 0) {
+        const html = content.trim() ? renderMarkdown(content) : "";
+        const messages = current.slice();
+        messages[index] = {
+          ...current[index],
+          content,
+          html,
+          pending: false,
+          error: isError,
+          timeText: formatMessageTime(new Date())
+        };
+        const patch = { messages };
+        if (this.data.stickToBottom) {
+          patch.scrollTop = 999999;
+        }
+        this.setData(patch);
+      }
+      this.setData({ loading: false, streaming: false });
+    } else {
+      // 用户已离开该会话：回答已完成但未查看，列表显示未读圆点。
+      this.unreadSessions[job.sessionId] = true;
+    }
+    this.syncSessionBadges();
+  },
+
+  // 用户主动停止某个会话的生成（只作用于指定会话，不影响其他会话的后台任务）。
+  abortJob(sessionId) {
+    const job = sessionId && this.jobs ? this.jobs[sessionId] : null;
+    if (!job) {
+      return;
+    }
+    job.aborted = true;
+    this.clearJobTimer(job);
+    if (sessionId && job.assistantMessageId) {
+      stopSession(sessionId, job.assistantMessageId).catch((err) => {
+        console.error("[stop] notify backend failed", err);
+      });
+    }
+    if (job.streamTask && typeof job.streamTask.abort === "function") {
+      job.streamTask.abort();
+    }
+    delete this.jobs[sessionId];
+    if (this.data.sessionId === sessionId) {
+      const current = Array.isArray(this.data.messages) ? this.data.messages : [];
+      const answer = job.answer || "";
+      const messages = current.map((item) => {
+        if (item.id === job.localAssistantId) {
+          return {
+            ...item,
+            content: answer || item.content,
+            html: answer.trim() ? renderMarkdown(answer) : item.html,
+            pending: false,
+            timeText: item.timeText || formatMessageTime(new Date())
+          };
+        }
+        return item.pending ? { ...item, pending: false } : item;
+      });
+      this.setData({ messages, loading: false, streaming: false });
+    }
+    this.syncSessionBadges();
+  },
+
+  abortStream() {
+    this.abortJob(this.data.sessionId);
+  },
+
+  abortAllStreams() {
+    Object.keys(this.jobs || {}).forEach((sid) => this.abortJob(sid));
   },
 
   onMessageScroll(e) {
@@ -1003,28 +1342,6 @@ Page({
         this.setData({ stickToBottom: nearBottom });
       }
     });
-  },
-
-  abortStream() {
-    this.aborted = true;
-    const sessionId = this.data.sessionId;
-    const messageId = this.assistantMessageId;
-    if (sessionId && messageId) {
-      stopSession(sessionId, messageId).catch((err) => {
-        console.error("[stop] notify backend failed", err);
-      });
-    }
-    if (this.streamTask && typeof this.streamTask.abort === "function") {
-      this.streamTask.abort();
-    }
-    this.streamTask = null;
-    this.parser = null;
-    this.assistantMessageId = "";
-    const current = Array.isArray(this.data.messages) ? this.data.messages : [];
-    const messages = current.map((item) =>
-      item.pending ? { ...item, pending: false } : item
-    );
-    this.setData({ messages, loading: false, streaming: false });
   },
 
   onSendOrStop() {
@@ -1069,7 +1386,7 @@ Page({
 
   async ask() {
     const query = this.data.query.trim();
-    if ((!query && this.data.images.length === 0) || this.data.loading) {
+    if ((!query && this.data.images.length === 0) || this.data.loading || this.data.loadingHistory) {
       return;
     }
     await this.sendMessage(query);
@@ -1077,7 +1394,7 @@ Page({
 
   // 复制按钮旁的刷新图标：把该回答对应的原始问题重新发送一遍（追加新一轮问答）。
   async resendMessage(event) {
-    if (this.data.loading || this.data.streaming) {
+    if (this.data.loading || this.data.streaming || this.data.loadingHistory) {
       return;
     }
     const id = event.currentTarget.dataset.id;
@@ -1100,10 +1417,11 @@ Page({
   },
 
   async sendMessage(query, options = {}) {
-    this.aborted = false;
     if (!requireLogin()) {
       return;
     }
+    // 发送开始时所在的会话：等待登录期间若用户已切走，放弃本次发送，避免写进别的会话。
+    const startSessionId = this.data.sessionId;
     try {
       await ensureLogin();
     } catch (error) {
@@ -1112,6 +1430,13 @@ Page({
         content: (error && error.message) || "",
         showCancel: false
       });
+      return;
+    }
+    if (this.data.sessionId !== startSessionId) {
+      return;
+    }
+    // 当前会话已有正在生成的回答时不重复发起（发送按钮此时是停止按钮，这里兜底）。
+    if (startSessionId && this.jobs[startSessionId]) {
       return;
     }
 
@@ -1129,11 +1454,8 @@ Page({
       images: options.resend ? this.data.images : []
     });
 
-    let userMessageId = "";
-    let assistantMessageId = "";
-
     // 无论普通发送还是重新发送，都先显示用户问题，保证与后面的回答配对。
-    userMessageId = this.appendMessage({
+    const userMessageId = this.appendMessage({
       role: "user",
       isUser: true,
       content: query,
@@ -1145,22 +1467,54 @@ Page({
       }))
     });
 
-    assistantMessageId = this.appendMessage({
+    const assistantMessageId = this.appendMessage({
       role: "assistant",
       isUser: false,
       content: "",
       error: false,
       pending: true
     });
-    this.assistantMessageId = assistantMessageId;
 
-    let answer = "";
-    let streamError = "";
+    // 新建会话：先创建会话再绑定任务；创建失败则撤回本轮气泡。
+    let sessionId = startSessionId;
+    if (!sessionId) {
+      try {
+        sessionId = await this.ensureSession();
+      } catch (error) {
+        const current = Array.isArray(this.data.messages) ? this.data.messages : [];
+        const messages = current.filter(
+          (item) => item.id !== userMessageId && item.id !== assistantMessageId
+        );
+        this.setData({ messages });
+        if (this.data.sessionId === startSessionId) {
+          this.setData({ loading: false, streaming: false });
+        }
+        wx.showToast({
+          title: (error && error.message) || t("answerFailed"),
+          icon: "none"
+        });
+        return;
+      }
+      // 创建期间用户已切到别的会话：撤回本轮气泡，放弃本轮发送。
+      if (this.data.sessionId !== sessionId) {
+        const current = Array.isArray(this.data.messages) ? this.data.messages : [];
+        const messages = current.filter(
+          (item) => item.id !== userMessageId && item.id !== assistantMessageId
+        );
+        this.setData({ messages });
+        return;
+      }
+    }
+
+    // 每个会话一个独立任务：切换会话后任务继续跑，完成后写回自己的会话。
+    const job = this.createStreamJob(sessionId, query, assistantMessageId);
+    job.localUserId = userMessageId;
+    this.jobs[sessionId] = job;
+    this.syncSessionBadges();
 
     try {
-      const sessionId = await this.ensureSession();
-      this.parser = createSSEParser((event) => {
-        if (this.aborted) {
+      job.parser = createSSEParser((event) => {
+        if (job.aborted || this.jobs[job.sessionId] !== job) {
           return;
         }
         const extracted = extractStreamEvent(event);
@@ -1168,21 +1522,18 @@ Page({
           return;
         }
         if (extracted.assistantId) {
-          this.assistantMessageId = extracted.assistantId;
+          job.assistantMessageId = extracted.assistantId;
         }
         if (extracted.kind === "error") {
           // 不在流回调里抛异常（同步回调抛出的错误传不回 sendMessage 的 catch），
           // 先记下后端返回的错误信息，流结束后展示给用户。
-          streamError = String(extracted.content || "").trim();
+          job.streamError = String(extracted.content || "").trim();
           return;
         }
         // 仅累积最终答案；思考过程与工具步骤不在小程序展示。
         if (extracted.kind === "answer" && extracted.content) {
-          answer += extracted.content;
-          this.updateMessage(assistantMessageId, {
-            content: answer,
-            pending: false
-          });
+          job.answer += extracted.content;
+          this.scheduleJobRender(job);
         }
       });
 
@@ -1192,70 +1543,35 @@ Page({
         settings.selectedKnowledgeBaseId,
         {
           onChunk: (chunk) => {
-            if (this.aborted || !this.parser) {
+            if (job.aborted || this.jobs[job.sessionId] !== job || !job.parser) {
               return;
             }
-            this.parser.feed(chunk);
+            job.parser.feed(chunk);
           }
         },
         pendingImages
       );
-      this.streamTask = stream;
+      job.streamTask = stream;
 
       const rawResponse = await stream.promise;
-      this.parser.flush();
-
-      if (!answer && typeof rawResponse === "string") {
-        answer = collectAnswerFromSSE(rawResponse);
+      // 任务已被用户停止/替换：不再收尾。
+      if (job.aborted || this.jobs[job.sessionId] !== job) {
+        return;
       }
-
-      if (!answer) {
-        answer = typeof rawResponse === "string" ? rawResponse : "";
+      job.parser.flush();
+      if (!job.answer && typeof rawResponse === "string") {
+        job.answer = collectAnswerFromSSE(rawResponse);
       }
-
-      if (streamError) {
-        const content = answer.trim() ? `${answer}\n\n${streamError}` : streamError;
-        this.updateMessage(assistantMessageId, {
-          content,
-          pending: false,
-          error: true
-        });
-      } else {
-        this.updateMessage(assistantMessageId, {
-          content: answer || t("answerFailed"),
-          pending: false,
-          error: !answer
-        });
+      if (!job.answer) {
+        job.answer = typeof rawResponse === "string" ? rawResponse : "";
       }
+      this.finishJob(job, "");
     } catch (error) {
-      if (this.aborted) {
-        this.updateMessage(assistantMessageId, {
-          content: answer,
-          pending: false,
-          error: false
-        });
-      } else {
-        // 优先展示后端错误信息；没有时再退回请求层错误或通用文案。
-        const message =
-          streamError || (error && error.message) || t("answerFailed");
-        const content = answer.trim() && !answer.includes(message)
-          ? `${answer}\n\n${message}`
-          : message;
-        this.updateMessage(assistantMessageId, {
-          content,
-          pending: false,
-          error: true
-        });
+      if (job.aborted || this.jobs[job.sessionId] !== job) {
+        return;
       }
-
-      if (!this.aborted && error && error.code === "AUTH_REQUIRED") {
-        // request 层已自动跳转登录页，这里不再重复弹窗
-      }
-    } finally {
-      this.streamTask = null;
-      this.parser = null;
-      this.assistantMessageId = "";
-      this.setData({ loading: false, streaming: false });
+      const message = (error && error.message) || t("answerFailed");
+      this.finishJob(job, message);
     }
   }
 });

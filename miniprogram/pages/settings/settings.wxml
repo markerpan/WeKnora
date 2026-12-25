@@ -1,11 +1,11 @@
 <view class="page profile-page">
-  <!-- 资料卡片：未登录显示登录入口，已登录显示头像 + 脱敏手机号；点击整行登录或进入设置页 -->
+  <!-- 资料卡片：未登录显示登录入口，已登录显示头像 + 昵称；点击整行登录或进入设置页 -->
   <view class="card profile-card" bindtap="onProfileTap">
     <image class="avatar" src="{{avatar || '/assets/avatar/default.png'}}" mode="aspectFill" />
 
     <view class="profile-info">
       <block wx:if="{{loggedIn}}">
-        <view class="profile-name">{{phone}}</view>
+        <view class="profile-name">{{nickname || nicknameUnset}}</view>
         <view class="profile-sub">{{profileEditHint}}</view>
       </block>
       <block wx:else>
@@ -19,35 +19,40 @@
   </view>
 
   <block wx:if="{{loggedIn}}">
-    <!-- 今日 Token 用量：固定为北京时间今日，不受区间影响 -->
-    <view class="card usage-card">
-      <view class="card-label">{{usageToday}}</view>
-      <view class="usage-number" style="font-size: {{todayFont}}rpx">{{todayText}}</view>
+    <!-- 今日 Token 用量：固定为北京时间今日，不受区间影响；整卡可点进今日账单 -->
+    <view class="card usage-card" bindtap="openUsageBill">
+      <view class="usage-card-body">
+        <view class="card-label">{{usageToday}}</view>
+        <view class="usage-number" style="font-size: {{todayFont}}rpx">{{todayText}}</view>
+      </view>
+      <text class="usage-arrow">›</text>
     </view>
 
-    <!-- 累计 Token 用量：区间只作用于这一块 -->
-    <view class="card usage-summary-card">
-      <view class="usage-title">{{usageTotal}}</view>
-      <view class="usage-number usage-number-dark" style="font-size: {{totalFont}}rpx">{{totalText}}</view>
+    <!-- 累计 Token 用量：区间只作用于这一块；按需求隐藏，不删除 -->
+    <view hidden="{{true}}">
+      <view class="card usage-summary-card">
+        <view class="usage-title">{{usageTotal}}</view>
+        <view class="usage-number usage-number-dark" style="font-size: {{totalFont}}rpx">{{totalText}}</view>
 
-      <view class="range-chips">
-        <view
-          wx:for="{{rangeOptions}}"
-          wx:key="key"
-          class="chip {{currentRange === item.key ? 'chip-active' : ''}}"
-          data-key="{{item.key}}"
-          bindtap="onRangeTap"
-        >{{item.label}}</view>
-      </view>
+        <view class="range-chips">
+          <view
+            wx:for="{{rangeOptions}}"
+            wx:key="key"
+            class="chip {{currentRange === item.key ? 'chip-active' : ''}}"
+            data-key="{{item.key}}"
+            bindtap="onRangeTap"
+          >{{item.label}}</view>
+        </view>
 
-      <view wx:if="{{currentRange === 'custom'}}" class="custom-range">
-        <picker mode="date" value="{{customStart}}" bindchange="onCustomStartChange">
-          <view class="date-box">{{customStart || rangeStart}}</view>
-        </picker>
-        <text class="date-sep">~</text>
-        <picker mode="date" value="{{customEnd}}" bindchange="onCustomEndChange">
-          <view class="date-box">{{customEnd || rangeEnd}}</view>
-        </picker>
+        <view wx:if="{{currentRange === 'custom'}}" class="custom-range">
+          <picker mode="date" value="{{customStart}}" bindchange="onCustomStartChange">
+            <view class="date-box">{{customStart || rangeStart}}</view>
+          </picker>
+          <text class="date-sep">~</text>
+          <picker mode="date" value="{{customEnd}}" bindchange="onCustomEndChange">
+            <view class="date-box">{{customEnd || rangeEnd}}</view>
+          </picker>
+        </view>
       </view>
     </view>
   </block>

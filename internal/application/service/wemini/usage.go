@@ -2,6 +2,7 @@ package wemini
 
 import (
 	"context"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -16,17 +17,20 @@ const usageDayLayout = "2006-01-02"
 // regardless of the process TZ setting.
 var usageLocation = time.FixedZone("UTC+8", 8*60*60)
 
-// usageEventTokensExpr derives the settled token count of an event exactly as
-// the model governance ledger does: pending calls hold their reservation,
+// usageEventTokensCase is the per-row settled token amount of one event. It
+// matches the model governance ledger: pending calls hold their reservation,
 // unknown failed calls keep the hold, and everything else uses total_tokens.
-const usageEventTokensExpr = `COALESCE(SUM(CASE
+const usageEventTokensCase = `(CASE
 	WHEN status = 'blocked' THEN 0
 	WHEN status = 'pending' THEN reserved_tokens
 	WHEN status IN ('failed', 'cancelled') THEN
 		CASE WHEN quality = 'unknown' AND reason NOT IN ('rate_limit', 'http', 'server')
 			THEN reserved_tokens ELSE total_tokens END
 	ELSE total_tokens
-END), 0)`
+END)`
+
+// usageEventTokensExpr sums the settled tokens of a set of events.
+const usageEventTokensExpr = `COALESCE(SUM(` + usageEventTokensCase + `), 0)`
 
 // Usage returns the caller's token usage summary. start and end are optional
 // inclusive Beijing calendar dates (YYYY-MM-DD); both empty means all-time
@@ -158,4 +162,142 @@ func (s *ProfileService) eventsTokens(
 
 func usagePrincipalTarget(c Caller) string {
 	return types.PrincipalAPIExternalUser + ":" + strconv.FormatUint(c.TenantID, 10) + ":" + c.ExternalID
+}
+
+// UsageRoundView is one question-and-answer round on the daily bill: the
+// Beijing wall time of the user's question and every token the round consumed
+// (main answer plus rerank, embedding, entity extraction and failed holds).
+type UsageRoundView struct {
+	Time   string `json:"time"`
+	Tokens int64  `json:"tokens"`
+}
+
+// UsageBillView is the caller's token bill for one Beijing calendar day. It
+// always satisfies TotalTokens == OtherTokens + sum(Rounds[].Tokens).
+// OtherTokens only covers events that cannot be attached to a user question
+// (for example a call without a session); it is 0 for conversation-only users.
+type UsageBillView struct {
+	Date        string           `json:"date"`
+	TotalTokens int64            `json:"total_tokens"`
+	Rounds      []UsageRoundView `json:"rounds"`
+	OtherTokens int64            `json:"other_tokens"`
+}
+
+type usageBillEvent struct {
+	SessionID string `gorm:"column:session_id"`
+	StartedMs int64  `gorm:"column:started_ms"`
+	Tokens    int64  `gorm:"column:tokens"`
+}
+
+type usageBillMessage struct {
+	ID        string    `gorm:"column:id"`
+	SessionID string    `gorm:"column:session_id"`
+	CreatedAt time.Time `gorm:"column:created_at"`
+}
+
+// UsageBill builds the daily bill for one Beijing calendar day (default today).
+// Every settled usage event of the caller on that day is attached to the
+// latest user question of the same session that was created at or before the
+// event started; events with no such question go to OtherTokens. The total is
+// the sum of the same event expression the usage card uses, so the bill footer
+// always equals today_tokens.
+func (s *ProfileService) UsageBill(
+	ctx context.Context, caller Caller, dateRaw string,
+) (*UsageBillView, error) {
+	if s.db == nil {
+		return nil, apperrors.NewInternalServerError("usage storage is not configured")
+	}
+
+	dateRaw = strings.TrimSpace(dateRaw)
+	var dayStart time.Time
+	if dateRaw == "" {
+		now := s.now().In(usageLocation)
+		dayStart = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, usageLocation)
+	} else {
+		parsed, err := parseUsageDate(dateRaw)
+		if err != nil {
+			return nil, apperrors.NewBadRequestError("invalid date, expected YYYY-MM-DD")
+		}
+		dayStart = parsed
+	}
+	dayEnd := dayStart.AddDate(0, 0, 1)
+	fromMS, toMS := dayStart.UnixMilli(), dayEnd.UnixMilli()
+	principal := usagePrincipalTarget(caller)
+
+	var events []usageBillEvent
+	if err := s.db.WithContext(ctx).Table("model_usage_events").
+		Select("session_id, started_ms, ("+usageEventTokensCase+") AS tokens").
+		Where("tenant_id = ? AND principal = ? AND started_ms >= ? AND started_ms < ?",
+			caller.TenantID, principal, fromMS, toMS).
+		Order("started_ms ASC").
+		Scan(&events).Error; err != nil {
+		return nil, apperrors.NewInternalServerError("failed to load token usage bill")
+	}
+
+	// Load the caller's user questions up to the end of the day so an event
+	// shortly after midnight can still attach to the question before it.
+	var questions []usageBillMessage
+	if err := s.db.WithContext(ctx).
+		Table("messages AS m").
+		Select("m.id, m.session_id, m.created_at").
+		Joins("JOIN sessions AS s ON s.id = m.session_id").
+		Where("s.tenant_id = ? AND s.user_id = ? AND m.role = ? AND m.deleted_at IS NULL AND m.created_at < ?",
+			caller.TenantID, principal, "user", dayEnd).
+		Order("m.created_at ASC, m.id ASC").
+		Scan(&questions).Error; err != nil {
+		return nil, apperrors.NewInternalServerError("failed to load token usage bill")
+	}
+	bySession := make(map[string][]usageBillMessage)
+	for _, q := range questions {
+		bySession[q.SessionID] = append(bySession[q.SessionID], q)
+	}
+
+	type roundAcc struct {
+		at     time.Time
+		tokens int64
+	}
+	acc := make(map[string]*roundAcc)
+	order := make([]string, 0)
+	var total, other int64
+	for _, ev := range events {
+		total += ev.Tokens
+		list := bySession[ev.SessionID]
+		idx := sort.Search(len(list), func(i int) bool {
+			return list[i].CreatedAt.UnixMilli() > ev.StartedMs
+		}) - 1
+		if ev.SessionID == "" || idx < 0 {
+			other += ev.Tokens
+			continue
+		}
+		q := list[idx]
+		item, ok := acc[q.ID]
+		if !ok {
+			item = &roundAcc{at: q.CreatedAt}
+			acc[q.ID] = item
+			order = append(order, q.ID)
+		}
+		item.tokens += ev.Tokens
+	}
+
+	sort.SliceStable(order, func(i, j int) bool {
+		ai, aj := acc[order[i]].at, acc[order[j]].at
+		if ai.Equal(aj) {
+			return order[i] > order[j]
+		}
+		return ai.After(aj)
+	})
+	rounds := make([]UsageRoundView, 0, len(order))
+	for _, id := range order {
+		item := acc[id]
+		rounds = append(rounds, UsageRoundView{
+			Time:   item.at.In(usageLocation).Format("15:04"),
+			Tokens: item.tokens,
+		})
+	}
+	return &UsageBillView{
+		Date:        dayStart.Format(usageDayLayout),
+		TotalTokens: total,
+		Rounds:      rounds,
+		OtherTokens: other,
+	}, nil
 }

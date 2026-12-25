@@ -1,24 +1,38 @@
 <view class="setting-page">
-  <!-- 资料卡片：头像 / 昵称 / 脱敏手机号 -->
-  <view class="card profile-card">
+  <!-- 头像：居中展示，右下角相机角标，点击更换 -->
+  <view class="avatar-wrap">
     <button class="avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
       <image class="avatar" src="{{avatar || '/assets/avatar/default.png'}}" mode="aspectFill" />
+      <view class="avatar-badge">
+        <view class="avatar-badge-icon"></view>
+      </view>
     </button>
-    <view class="profile-info">
-      <view class="profile-sub">{{phone}}</view>
+  </view>
+
+  <!-- 资料卡：只保留昵称一项，点击整行修改昵称 -->
+  <view class="card profile-card">
+    <view class="row link-row" bindtap="openNicknameEdit">
+      <text class="row-label">{{profileNickname}}</text>
+      <view class="row-value-wrap">
+        <text class="row-value">{{nickname || nicknameUnset}}</text>
+        <text class="row-arrow">›</text>
+      </view>
     </view>
   </view>
 
   <view class="card">
-    <view class="row">
-      <text class="row-label">{{settingLanguage}}</text>
+    <!-- 语言设置：暂时隐藏，保留代码，后续恢复去掉 hidden 即可 -->
+    <view hidden="{{true}}">
+      <view class="row">
+        <text class="row-label">{{settingLanguage}}</text>
+      </view>
+      <radio-group class="lang-group" bindchange="onLanguageChange">
+        <label class="lang-option" wx:for="{{languageLabels}}" wx:key="*this">
+          <radio value="{{index}}" checked="{{languageIndex === index}}" color="#e5484d" />
+          <text class="lang-option-text">{{item}}</text>
+        </label>
+      </radio-group>
     </view>
-    <radio-group class="lang-group" bindchange="onLanguageChange">
-      <label class="lang-option" wx:for="{{languageLabels}}" wx:key="*this">
-        <radio value="{{index}}" checked="{{languageIndex === index}}" color="#e5484d" />
-        <text class="lang-option-text">{{item}}</text>
-      </label>
-    </radio-group>
     <view class="row link-row" bindtap="openService">
       <text class="row-label">{{settingService}}</text>
       <text class="row-arrow">›</text>
@@ -32,4 +46,28 @@
   <view class="card logout-card" wx:if="{{loggedIn}}">
     <button class="logout-btn" bindtap="onLogout">{{logoutText}}</button>
   </view>
+
+  <!-- 修改昵称弹框 -->
+  <view wx:if="{{nicknameEditing}}" class="nickname-mask" bindtap="closeNicknameEdit">
+    <view class="nickname-dialog" catchtap="noop">
+      <view class="nickname-dialog-title">{{nicknameEditTitle}}</view>
+      <input
+        class="nickname-dialog-input"
+        type="nickname"
+        value="{{nicknameDraft}}"
+        maxlength="20"
+        focus="{{true}}"
+        placeholder="{{nicknamePlaceholder}}"
+        bindinput="onNicknameDraftInput"
+        bindblur="onNicknameDraftInput"
+        bindnicknamereview="onNicknameDraftReview"
+      />
+      <view class="nickname-dialog-actions">
+        <view class="nickname-dialog-btn nickname-cancel" bindtap="closeNicknameEdit">{{cancelText}}</view>
+        <view class="nickname-dialog-btn nickname-save" bindtap="saveNickname">{{saveText}}</view>
+      </view>
+    </view>
+  </view>
+
+  <privacy-modal id="privacyModal" />
 </view>

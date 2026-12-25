@@ -1,0 +1,84 @@
+.usage-bill-page {
+  min-height: 100vh;
+  padding: 24rpx;
+  /* 给固定在底部的合计条留出空间，保证列表最后一行能滚到合计条上方 */
+  padding-bottom: calc(170rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  background: #f3f7f5;
+}
+
+.bill-card {
+  background: #ffffff;
+  border-radius: 24rpx;
+  overflow: hidden;
+}
+
+.bill-head {
+  display: flex;
+  align-items: center;
+  padding: 26rpx 28rpx;
+  font-size: 26rpx;
+  color: #8b8b8b;
+  border-bottom: 1rpx solid #eef1f0;
+}
+
+.bill-row {
+  display: flex;
+  align-items: center;
+  padding: 30rpx 28rpx;
+  font-size: 30rpx;
+  color: #1f2937;
+}
+
+.bill-row + .bill-row {
+  border-top: 1rpx solid #eef1f0;
+}
+
+.bill-col-time {
+  flex: 1;
+  text-align: left;
+}
+
+.bill-col-tokens {
+  flex: 1;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.bill-state {
+  padding: 72rpx 28rpx;
+  text-align: center;
+  font-size: 28rpx;
+  color: #9ca3af;
+}
+
+/* 合计条固定在屏幕底部，上方列表过长时由页面滚动，不会被挤出屏幕 */
+.bill-total {
+  position: fixed;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(24rpx + env(safe-area-inset-bottom));
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  padding: 30rpx 28rpx;
+  background: #ffffff;
+  border-radius: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.06);
+}
+
+.bill-total-label {
+  font-size: 30rpx;
+  color: #1f2937;
+  font-weight: 600;
+}
+
+.bill-total-value {
+  font-size: 36rpx;
+  color: #2BAD67;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

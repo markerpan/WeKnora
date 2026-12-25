@@ -24,9 +24,9 @@ const H_STYLES = {
 };
 const LIST_STYLE = "margin:4px 0 8px;padding-left:20px";
 const LI_STYLE = "margin:2px 0;line-height:1.6";
-const LINK_STYLE = "color:#078a48;text-decoration:underline";
+const LINK_STYLE = "color:#2BAD67;text-decoration:underline";
 const QUOTE_STYLE =
-  "border-left:3px solid #07c05f;background:#f6faf8;padding:6px 12px;margin:6px 0;color:#444";
+  "border-left:3px solid #2BAD67;background:#f6faf8;padding:6px 12px;margin:6px 0;color:#444";
 const INLINE_CODE_STYLE =
   "font-family:Menlo,Consolas,monospace;font-size:13px;background:#f2f4f7;" +
   "color:#c0392b;padding:1px 5px;border-radius:4px";

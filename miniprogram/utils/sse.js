@@ -132,14 +132,6 @@ function extractStreamEvent(event) {
   const assistantId =
     payload.assistant_message_id || data.assistant_message_id || "";
 
-  console.log(
-    "[sse-event]",
-    type,
-    "keys=", Object.keys(payload),
-    "content_len=", (payload.content || "").length,
-    "data=", data
-  );
-
   if (type === "error" || payload.error) {
     return {
       kind: "error",

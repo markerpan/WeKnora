@@ -87,15 +87,15 @@
   border: none;
 }
 
-/* 资料卡片 */
-.profile-card {
+/* 头像：居中 + 相机角标 */
+.avatar-wrap {
   display: flex;
-  align-items: center;
-  gap: 24rpx;
-  padding: 28rpx;
+  justify-content: center;
+  padding: 72rpx 0 56rpx;
 }
 
 .avatar-btn {
+  position: relative;
   flex-shrink: 0;
   padding: 0;
   margin: 0;
@@ -103,6 +103,7 @@
   background: transparent;
   line-height: 0;
   border-radius: 50%;
+  overflow: visible;
 }
 
 .avatar-btn::after {
@@ -110,22 +111,117 @@
 }
 
 .avatar {
-  width: 128rpx;
-  height: 128rpx;
+  width: 200rpx;
+  height: 200rpx;
   border-radius: 50%;
   overflow: hidden;
   background: #e5e7eb;
 }
 
-.profile-info {
-  flex: 1;
-  min-width: 0;
+.avatar-badge {
+  position: absolute;
+  right: 0;
+  bottom: 4rpx;
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  background: #ffffff;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   justify-content: center;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.12);
 }
 
-.profile-sub {
-  font-size: 28rpx;
+.avatar-badge-icon {
+  width: 32rpx;
+  height: 32rpx;
+  background-repeat: no-repeat;
+  background-size: contain;
+  background-position: center;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZD0iTTQgOGgzbDEuNS0yaDdMMTcgOGgzYTEgMSAwIDAgMSAxIDF2OWExIDEgMCAwIDEtMSAxSDRhMSAxIDAgMCAxLTEtMVY5YTEgMSAwIDAgMSAxLTF6IiBmaWxsPSJub25lIiBzdHJva2U9IiM4YjhiOGIiIHN0cm9rZS13aWR0aD0iMS43IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMyIgcj0iMy4yIiBmaWxsPSJub25lIiBzdHJva2U9IiM4YjhiOGIiIHN0cm9rZS13aWR0aD0iMS43Ii8+PC9zdmc+");
+}
+
+/* 资料卡：仅昵称行 */
+.profile-card {
+  padding: 0;
+}
+
+.row-value-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  min-width: 0;
+}
+
+.row-value {
+  font-size: 30rpx;
+  color: #8b8b8b;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 修改昵称弹框 */
+.nickname-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.45);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 56rpx;
+  box-sizing: border-box;
+}
+
+.nickname-dialog {
+  width: 100%;
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 36rpx 32rpx 28rpx;
+  box-sizing: border-box;
+}
+
+.nickname-dialog-title {
+  font-size: 32rpx;
+  font-weight: 700;
   color: #1f2937;
+  margin-bottom: 24rpx;
+}
+
+.nickname-dialog-input {
+  height: 88rpx;
+  padding: 0 24rpx;
+  background: #f5f7f6;
+  border-radius: 16rpx;
+  font-size: 30rpx;
+}
+
+.nickname-dialog-actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 28rpx;
+}
+
+.nickname-dialog-btn {
+  flex: 1;
+  height: 84rpx;
+  line-height: 84rpx;
+  text-align: center;
+  border-radius: 16rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.nickname-cancel {
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.nickname-save {
+  background: #2BAD67;
+  color: #ffffff;
 }

@@ -199,3 +199,103 @@ func TestUsageRejectsInvalidRange(t *testing.T) {
 		})
 	}
 }
+
+func seedBillTables(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.Exec(`CREATE TABLE sessions (
+		id text primary key, tenant_id integer, user_id text, deleted_at datetime
+	)`).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE messages (
+		id text primary key, session_id text, role text, content text DEFAULT '',
+		created_at datetime, deleted_at datetime
+	)`).Error)
+}
+
+func seedBillQuestion(
+	t *testing.T, db *gorm.DB, id, sessionID, role string, at time.Time,
+) {
+	t.Helper()
+	require.NoError(t, db.Exec(
+		`INSERT INTO messages (id, session_id, role, created_at) VALUES (?, ?, ?, ?)`,
+		id, sessionID, role, at,
+	).Error)
+}
+
+func TestUsageBillGroupsEventsByQuestionTurn(t *testing.T) {
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, usageLocation)
+	svc, db := newUsageTestService(t, now)
+	seedBillTables(t, db)
+	principal := "api_external_user:10000:openid-1"
+
+	require.NoError(t, db.Exec(
+		`INSERT INTO sessions (id, tenant_id, user_id) VALUES ('s1', 10000, ?)`, principal,
+	).Error)
+	// q1 at 09:35:24 CST, q2 at 09:40:00 CST (both on Dec 25).
+	q1 := time.Date(2026, 12, 25, 9, 35, 24, 0, usageLocation)
+	q2 := time.Date(2026, 12, 25, 9, 40, 0, 0, usageLocation)
+	seedBillQuestion(t, db, "m1", "s1", "user", q1)
+	seedBillQuestion(t, db, "m2", "s1", "user", q2)
+	seedBillQuestion(t, db, "m3", "s1", "assistant", q1.Add(time.Second*10))
+
+	seed := func(id string, at time.Time, status, quality, reason string, total, reserved int64, session string) {
+		seedUsageEvent(t, db, id, usageTestTenant, principal, at, status, quality, reason, total, reserved)
+		require.NoError(t, db.Exec(
+			`UPDATE model_usage_events SET session_id = ? WHERE id = ?`, session, id,
+		).Error)
+	}
+	// Before the first question: cannot belong to any turn.
+	seed("before-first", q1.Add(-time.Minute), "success", "reported", "", 50, 0, "s1")
+	// Round 1: main answer + auxiliary calls + failed hold counted at reserved.
+	seed("r1-entity", q1.Add(100*time.Millisecond), "success", "reported", "", 249, 0, "s1")
+	seed("r1-main", q1.Add(2*time.Second), "success", "reported", "", 19583, 0, "s1")
+	seed("r1-failed", q1.Add(3*time.Second), "failed", "unknown", "transport", 0, 40, "s1")
+	// Round 2.
+	seed("r2-main", q2.Add(time.Second), "success", "reported", "", 100, 0, "s1")
+	// No session.
+	seed("no-session", q2.Add(2*time.Second), "success", "reported", "", 7, 0, "")
+
+	view, err := svc.UsageBill(context.Background(), usageCaller(), "2026-12-25")
+	require.NoError(t, err)
+	require.NotNil(t, view)
+	assert.Equal(t, "2026-12-25", view.Date)
+	assert.Equal(t, int64(20029), view.TotalTokens)
+	assert.Equal(t, int64(57), view.OtherTokens)
+	require.Len(t, view.Rounds, 2)
+	assert.Equal(t, UsageRoundView{Time: "09:40", Tokens: 100}, view.Rounds[0])
+	assert.Equal(t, UsageRoundView{Time: "09:35", Tokens: 19872}, view.Rounds[1])
+	var roundSum int64
+	for _, r := range view.Rounds {
+		roundSum += r.Tokens
+	}
+	assert.Equal(t, view.TotalTokens, roundSum+view.OtherTokens)
+
+	// Same date defaulted to today and matches the usage card / range API.
+	today, err := svc.UsageBill(context.Background(), usageCaller(), "")
+	require.NoError(t, err)
+	assert.Equal(t, view.TotalTokens, today.TotalTokens)
+	usage, err := svc.Usage(context.Background(), usageCaller(), "2026-12-25", "2026-12-25")
+	require.NoError(t, err)
+	assert.Equal(t, usage.TodayTokens, today.TotalTokens)
+}
+
+func TestUsageBillRejectsInvalidDate(t *testing.T) {
+	svc, db := newUsageTestService(t, time.Date(2026, 12, 25, 10, 0, 0, 0, usageLocation))
+	seedBillTables(t, db)
+
+	view, err := svc.UsageBill(context.Background(), usageCaller(), "2026/12/25")
+	require.Error(t, err)
+	assert.Nil(t, view)
+	assert.Equal(t, 400, errStatusCode(t, err))
+}
+
+func TestUsageBillEmptyDay(t *testing.T) {
+	svc, db := newUsageTestService(t, time.Date(2026, 12, 25, 10, 0, 0, 0, usageLocation))
+	seedBillTables(t, db)
+
+	view, err := svc.UsageBill(context.Background(), usageCaller(), "2026-12-25")
+	require.NoError(t, err)
+	require.NotNil(t, view)
+	assert.Zero(t, view.TotalTokens)
+	assert.Zero(t, view.OtherTokens)
+	assert.Empty(t, view.Rounds)
+}
