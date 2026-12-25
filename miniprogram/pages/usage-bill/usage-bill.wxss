@@ -1,16 +1,34 @@
+page {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* 整页固定一屏：表头与合计条不动，只有中间列表在红框区域内滚动 */
 .usage-bill-page {
-  min-height: 100vh;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
   padding: 24rpx;
-  /* 给固定在底部的合计条留出空间，保证列表最后一行能滚到合计条上方 */
-  padding-bottom: calc(170rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(24rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   background: #f3f7f5;
+  overflow: hidden;
 }
 
 .bill-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   background: #ffffff;
   border-radius: 24rpx;
   overflow: hidden;
+}
+
+.bill-scroll {
+  flex: 1;
+  height: 0;
+  min-height: 0;
 }
 
 .bill-head {
@@ -53,13 +71,10 @@
   color: #9ca3af;
 }
 
-/* 合计条固定在屏幕底部，上方列表过长时由页面滚动，不会被挤出屏幕 */
+/* 合计条固定在页面底部，页面本身不滚动 */
 .bill-total {
-  position: fixed;
-  left: 24rpx;
-  right: 24rpx;
-  bottom: calc(24rpx + env(safe-area-inset-bottom));
-  z-index: 10;
+  flex-shrink: 0;
+  margin-top: 24rpx;
   display: flex;
   align-items: center;
   justify-content: space-between;
