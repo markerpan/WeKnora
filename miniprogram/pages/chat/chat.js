@@ -254,11 +254,11 @@ function toViewMessage(message, index) {
 Page({
   data: {
     chatTitle: "知识问答",
-    chatSubtitle: "向当前选中的 ELara 知识库提问。",
+    chatSubtitle: "向当前选中的 WeKnora 知识库提问。",
     questionLabel: "问题",
     questionPlaceholder: "发消息或按住说话...",
     questionPlaceholderActive: "发消息...",
-    askText: "向 ELara 提问",
+    askText: "向 WeKnora 提问",
     answerLabel: "回答",
     historyText: "历史会话",
     newChatText: "新会话",

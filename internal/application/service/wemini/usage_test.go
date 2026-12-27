@@ -299,3 +299,53 @@ func TestUsageBillEmptyDay(t *testing.T) {
 	assert.Zero(t, view.OtherTokens)
 	assert.Empty(t, view.Rounds)
 }
+
+func TestUsageBillDaysGroupsByBeijingDayNewestFirst(t *testing.T) {
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, usageLocation)
+	svc, db := newUsageTestService(t, now)
+	principal := "api_external_user:10000:openid-1"
+
+	// Dec 25 Beijing 00:05 lives on UTC Dec 24 but belongs to Beijing Dec 25.
+	seedUsageEvent(t, db, "d25-early", usageTestTenant, principal,
+		time.Date(2026, 12, 24, 16, 5, 0, 0, time.UTC), "success", "reported", "", 10, 0)
+	seedUsageEvent(t, db, "d25-pending", usageTestTenant, principal,
+		time.Date(2026, 12, 25, 3, 0, 0, 0, time.UTC), "pending", "unknown", "", 0, 5)
+	// Dec 23 Beijing 23:55 is UTC Dec 23, reported under Beijing Dec 23.
+	seedUsageEvent(t, db, "d23-late", usageTestTenant, principal,
+		time.Date(2026, 12, 23, 15, 55, 0, 0, time.UTC), "success", "reported", "", 7, 0)
+	// A blocked-only day has a zero total and must not appear in the bill list.
+	seedUsageEvent(t, db, "d24-blocked", usageTestTenant, principal,
+		time.Date(2026, 12, 24, 2, 0, 0, 0, time.UTC), "blocked", "unknown", "budget", 0, 0)
+	// Dec 26 Beijing 09:00.
+	seedUsageEvent(t, db, "d26", usageTestTenant, principal,
+		time.Date(2026, 12, 26, 1, 0, 0, 0, time.UTC), "success", "reported", "", 100, 0)
+	// Other principals and tenants must be excluded.
+	seedUsageEvent(t, db, "other-principal", usageTestTenant, "api_external_user:10000:other",
+		time.Date(2026, 12, 25, 2, 0, 0, 0, time.UTC), "success", "reported", "", 999, 0)
+	seedUsageEvent(t, db, "other-tenant", 20000, principal,
+		time.Date(2026, 12, 25, 2, 0, 0, 0, time.UTC), "success", "reported", "", 999, 0)
+
+	view, err := svc.UsageBillDays(context.Background(), usageCaller())
+	require.NoError(t, err)
+	require.NotNil(t, view)
+	assert.Equal(t, "2026-12-25", view.Today)
+	assert.Equal(t, []UsageBillDayView{
+		{Date: "2026-12-26", TotalTokens: 100},
+		{Date: "2026-12-25", TotalTokens: 15},
+		{Date: "2026-12-23", TotalTokens: 7},
+	}, view.Days)
+
+	bill, err := svc.UsageBill(context.Background(), usageCaller(), "2026-12-25")
+	require.NoError(t, err)
+	assert.Equal(t, bill.TotalTokens, view.Days[1].TotalTokens)
+}
+
+func TestUsageBillDaysEmpty(t *testing.T) {
+	svc, _ := newUsageTestService(t, time.Date(2026, 12, 25, 10, 0, 0, 0, usageLocation))
+	view, err := svc.UsageBillDays(context.Background(), usageCaller())
+	require.NoError(t, err)
+	require.NotNil(t, view)
+	assert.Equal(t, "2026-12-25", view.Today)
+	assert.NotNil(t, view.Days)
+	assert.Empty(t, view.Days)
+}

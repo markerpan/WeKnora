@@ -4,9 +4,9 @@ const { getLocale } = require("../../utils/i18n");
 const CONTENT = {
   zh: {
     service: {
-      title: "艾拉拉服务协议",
+      title: "维娜拉服务协议",
       paragraphs: [
-        "欢迎使用艾拉拉智能问答服务。本协议说明您使用本小程序时所享有的权利与需遵守的规则。",
+        "欢迎使用维娜拉智能问答服务。本协议说明您使用本小程序时所享有的权利与需遵守的规则。",
         "账号：您通过手机号授权登录后，账号与您的手机号绑定。请妥善保管本人手机，因主动泄露或手机遗失造成的损失由您自行承担。",
         "服务内容：我们基于人工智能模型为您提供问答、知识检索等服务，生成内容仅供参考，不构成医疗、法律、投资等专业建议。",
         "行为规范：您不得利用本服务从事违法违规、侵害他人权益或干扰服务正常运行的行为。",
@@ -26,9 +26,9 @@ const CONTENT = {
   },
   en: {
     service: {
-      title: "ELara Service Agreement",
+      title: "WeKnora Service Agreement",
       paragraphs: [
-        "Welcome to ELara AI Q&A. This agreement explains your rights and the rules you need to follow when using this mini program.",
+        "Welcome to WeKnora AI Q&A. This agreement explains your rights and the rules you need to follow when using this mini program.",
         "Account: After you sign in with your phone number, your account is bound to that number. Please keep your phone secure; you are responsible for losses caused by disclosure or loss of the device.",
         "Service: We provide Q&A and knowledge retrieval powered by AI models. Generated content is for reference only and does not constitute medical, legal, or investment advice.",
         "You must not use this service for illegal activities, infringement, or any behavior that disrupts normal operation.",

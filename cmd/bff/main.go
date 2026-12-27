@@ -1,4 +1,4 @@
-// Package main 是 ELara 小程序的 BFF 中间服务。
+// Package main 是 WeKnora 小程序的 BFF 中间服务。
 //
 // 职责：
 //   - 微信 code2session 换取 openid，签发后端认可的外部用户 JWT；

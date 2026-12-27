@@ -4,11 +4,12 @@
     "pages/settings/settings",
     "pages/agreement/agreement",
     "pages/setting/setting",
-    "pages/usage-bill/usage-bill"
+    "pages/usage-bill/usage-bill",
+    "pages/usage-bill-detail/usage-bill-detail"
   ],
   "__usePrivacyCheck__": true,
   "window": {
-    "navigationBarTitleText": "ELara",
+    "navigationBarTitleText": "WeKnora",
     "navigationBarBackgroundColor": "#2BAD67",
     "navigationBarTextStyle": "white",
     "backgroundColor": "#f3f3f3"

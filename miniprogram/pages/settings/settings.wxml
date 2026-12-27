@@ -14,18 +14,23 @@
       </block>
     </view>
     <view class="profile-arrow-btn">
-      <text class="row-arrow">›</text>
+      <cell-arrow />
     </view>
   </view>
 
   <block wx:if="{{loggedIn}}">
-    <!-- 今日 Token 用量：固定为北京时间今日，不受区间影响；整卡可点进今日账单 -->
+    <!-- Token 用量：展示今日用量（北京时间今日），右侧“更多”进入 Token 账单历史列表 -->
     <view class="card usage-card" bindtap="openUsageBill">
       <view class="usage-card-body">
-        <view class="card-label">{{usageToday}}</view>
-        <view class="usage-number" style="font-size: {{todayFont}}rpx">{{todayText}}</view>
+        <view class="usage-today">
+          <text class="usage-today-label">{{usageToday}}</text>
+          <text class="usage-today-value">{{todayText}}</text>
+        </view>
       </view>
-      <text class="usage-arrow">›</text>
+      <view class="usage-more">
+        <text class="usage-more-text">{{usageMore}}</text>
+        <cell-arrow color="rgba(255, 255, 255, 0.88)" size="{{12}}" />
+      </view>
     </view>
 
     <!-- 累计 Token 用量：区间只作用于这一块；按需求隐藏，不删除 -->

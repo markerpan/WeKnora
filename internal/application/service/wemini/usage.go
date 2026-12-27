@@ -183,6 +183,70 @@ type UsageBillView struct {
 	OtherTokens int64            `json:"other_tokens"`
 }
 
+// UsageBillDayView is one Beijing calendar day that has settled token usage.
+type UsageBillDayView struct {
+	Date        string `json:"date"`
+	TotalTokens int64  `json:"total_tokens"`
+}
+
+// UsageBillDaysView lists every day with usage (newest first) and the caller's
+// current Beijing day, so clients can label "today" without trusting device
+// clocks.
+type UsageBillDaysView struct {
+	Today string             `json:"today"`
+	Days  []UsageBillDayView `json:"days"`
+}
+
+const (
+	usageDayMillis           = int64(24 * time.Hour / time.Millisecond)
+	usageBeijingOffsetMillis = int64(8 * time.Hour / time.Millisecond)
+)
+
+// UsageBillDays returns every Beijing calendar day with settled usage for the
+// caller, newest first. Day totals use the same settled-token expression as
+// UsageBill, so a day's list total always equals the detail total, including
+// events that cross the UTC day boundary. Zero-token days (for example blocked
+// calls only) are omitted.
+func (s *ProfileService) UsageBillDays(
+	ctx context.Context, caller Caller,
+) (*UsageBillDaysView, error) {
+	if s.db == nil {
+		return nil, apperrors.NewInternalServerError("usage storage is not configured")
+	}
+	// Shift UTC milliseconds into Beijing wall time before bucketing by day.
+	bucket := "((started_ms + " + strconv.FormatInt(usageBeijingOffsetMillis, 10) + ") / " +
+		strconv.FormatInt(usageDayMillis, 10) + ")"
+	type dayRow struct {
+		DayIndex int64 `gorm:"column:day_index"`
+		Tokens   int64 `gorm:"column:tokens"`
+	}
+	var rows []dayRow
+	err := s.db.WithContext(ctx).Table("model_usage_events").
+		Select(bucket+" AS day_index, "+usageEventTokensExpr+" AS tokens").
+		Where("tenant_id = ? AND principal = ?", caller.TenantID, usagePrincipalTarget(caller)).
+		Group(bucket).
+		Order("day_index DESC").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, apperrors.NewInternalServerError("failed to load token usage bill days")
+	}
+	days := make([]UsageBillDayView, 0, len(rows))
+	for _, row := range rows {
+		if row.Tokens <= 0 {
+			continue
+		}
+		days = append(days, UsageBillDayView{
+			Date:        time.Unix(row.DayIndex*86400, 0).UTC().Format(usageDayLayout),
+			TotalTokens: row.Tokens,
+		})
+	}
+	now := s.now().In(usageLocation)
+	return &UsageBillDaysView{
+		Today: now.Format(usageDayLayout),
+		Days:  days,
+	}, nil
+}
+
 type usageBillEvent struct {
 	SessionID string `gorm:"column:session_id"`
 	StartedMs int64  `gorm:"column:started_ms"`

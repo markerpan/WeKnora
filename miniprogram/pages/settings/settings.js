@@ -77,6 +77,7 @@ Page({
     profileEditHint: "",
     defaultAvatarText: "",
     usageToday: "",
+    usageMore: "",
     usageTotal: "",
     rangeStart: "",
     rangeEnd: "",
@@ -94,6 +95,7 @@ Page({
       defaultAvatarText: m.defaultAvatarText,
       rangeOptions: buildRangeOptions(),
       usageToday: m.usageToday,
+      usageMore: m.usageMore,
       usageTotal: m.usageTotal,
       rangeStart: m.rangeStart,
       rangeEnd: m.rangeEnd,
@@ -193,7 +195,7 @@ Page({
     wx.navigateTo({ url: "/pages/setting/setting" });
   },
 
-  // 今日 Token 用量卡片入口：进入今日 Token 账单页（账单明细逻辑待实现）。
+  // 今日 Token 用量卡片入口：进入 Token 账单（历史日期列表，按天查看明细）。
   openUsageBill() {
     wx.navigateTo({ url: "/pages/usage-bill/usage-bill" });
   },

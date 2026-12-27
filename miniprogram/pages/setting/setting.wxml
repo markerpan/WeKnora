@@ -9,14 +9,18 @@
     </button>
   </view>
 
-  <!-- 资料卡：只保留昵称一项，点击整行修改昵称 -->
+  <!-- 资料卡：昵称 + 脱敏手机号 -->
   <view class="card profile-card">
     <view class="row link-row" bindtap="openNicknameEdit">
       <text class="row-label">{{profileNickname}}</text>
       <view class="row-value-wrap">
         <text class="row-value">{{nickname || nicknameUnset}}</text>
-        <text class="row-arrow">›</text>
+        <cell-arrow />
       </view>
+    </view>
+    <view class="row" wx:if="{{phone}}">
+      <text class="row-label">{{phoneLabel}}</text>
+      <text class="row-value">{{phone}}</text>
     </view>
   </view>
 
@@ -35,11 +39,11 @@
     </view>
     <view class="row link-row" bindtap="openService">
       <text class="row-label">{{settingService}}</text>
-      <text class="row-arrow">›</text>
+      <cell-arrow />
     </view>
     <view class="row link-row" bindtap="openPrivacy">
       <text class="row-label">{{settingPrivacy}}</text>
-      <text class="row-arrow">›</text>
+      <cell-arrow />
     </view>
   </view>
 

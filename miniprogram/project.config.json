@@ -1,5 +1,5 @@
 {
-  "description": "ELara Mini Program plugin",
+  "description": "WeKnora Mini Program plugin",
   "setting": {
     "urlCheck": true,
     "es6": true,
@@ -27,7 +27,7 @@
   },
   "compileType": "miniprogram",
   "libVersion": "latest",
-  "projectname": "ELara Mini Program",
+  "projectname": "WeKnora Mini Program",
   "condition": {},
   "appid": "wx70e200b37075ced6",
   "simulatorPluginLibVersion": {},

@@ -32,4 +32,5 @@ func RegisterWeminiRoutes(r *gin.RouterGroup, g *rbacGuards, h *wemini.ProfileHa
 	g.apiKeyRoute(r, http.MethodGet, "/wemini/avatar", policy, h.Avatar)
 	g.apiKeyRoute(r, http.MethodGet, "/wemini/usage", policy, h.Usage)
 	g.apiKeyRoute(r, http.MethodGet, "/wemini/usage/bill", policy, h.UsageBill)
+	g.apiKeyRoute(r, http.MethodGet, "/wemini/usage/bill/days", policy, h.UsageBillDays)
 }

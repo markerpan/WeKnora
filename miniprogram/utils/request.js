@@ -508,6 +508,11 @@ function getUsageBill(params) {
   return request("/api/v1/wemini/usage/bill", { data: params || {} });
 }
 
+// getUsageBillDays 拉取当前用户有消费的全部账单日期（新到旧）及每天总 Token。
+function getUsageBillDays() {
+  return request("/api/v1/wemini/usage/bill/days");
+}
+
 // applyProfile 把后端资料回填到本地登录态（脱敏手机号 / 头像）。
 function applyProfile(data) {
   if (!data || isLoggedOut()) {
@@ -852,6 +857,7 @@ module.exports = {
   bindPhone,
   getUsage,
   getUsageBill,
+  getUsageBillDays,
   fetchProfile,
   loginByWechatPhone,
   loginWithPhoneMock,

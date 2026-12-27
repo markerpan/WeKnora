@@ -36,11 +36,6 @@
   align-items: center;
 }
 
-.row-arrow {
-  color: #c9cfcd;
-  font-size: 36rpx;
-}
-
 /* 语言单选 */
 .lang-group {
   padding: 6rpx 28rpx 18rpx;

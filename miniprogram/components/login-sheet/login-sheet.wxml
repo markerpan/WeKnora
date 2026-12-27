@@ -2,7 +2,7 @@
   <view class="sheet-panel {{entered ? 'entered' : ''}}" catchtap="stopPropagation">
     <!-- 品牌行 -->
     <view class="brand-row">
-      <image class="brand-logo" src="/assets/logo/elara-logo.png" mode="aspectFit" />
+      <image class="brand-logo" src="/assets/logo/weknora-logo.png" mode="aspectFit" />
       <text class="brand-name">{{appName}}</text>
     </view>
 
@@ -21,7 +21,8 @@
       </button>
 
       <view class="deny-btn" bindtap="onDeny">{{denyBtn}}</view>
-      <view class="other-link" bindtap="onSwitchSms">{{otherPhone}}</view>
+      <!-- 暂时隐藏“使用其它号码”入口：后端 BFF 暂不支持 SMS 手机号验证码登录；恢复时去掉 wx:if 即可 -->
+      <view wx:if="{{false}}" class="other-link" bindtap="onSwitchSms">{{otherPhone}}</view>
     </block>
 
     <!-- 手机号验证码模式（mock） -->

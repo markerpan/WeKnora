@@ -31,6 +31,7 @@ type fakeProfileService struct {
 	usageEnd   string
 	billDate   string
 	usageBill  *wemini.UsageBillView
+	billDays   *wemini.UsageBillDaysView
 }
 
 func (f *fakeProfileService) GetProfile(_ context.Context, caller wemini.Caller) (*wemini.ProfileView, error) {
@@ -82,6 +83,13 @@ func (f *fakeProfileService) UsageBill(
 	return f.usageBill, f.err
 }
 
+func (f *fakeProfileService) UsageBillDays(
+	_ context.Context, caller wemini.Caller,
+) (*wemini.UsageBillDaysView, error) {
+	f.caller = caller
+	return f.billDays, f.err
+}
+
 func renderErrors(c *gin.Context) {
 	c.Next()
 	if len(c.Errors) == 0 {
@@ -116,6 +124,7 @@ func testRouter(f *fakeProfileService, withIdentity bool) *gin.Engine {
 	r.GET("/wemini/avatar", h.Avatar)
 	r.GET("/wemini/usage", h.Usage)
 	r.GET("/wemini/usage/bill", h.UsageBill)
+	r.GET("/wemini/usage/bill/days", h.UsageBillDays)
 	return r
 }
 
@@ -213,6 +222,23 @@ func TestUsageBill(t *testing.T) {
 	assert.Equal(t, "2026-12-25", f.billDate)
 	assert.Contains(t, w.Body.String(), `"total_tokens":24243`)
 	assert.Contains(t, w.Body.String(), `"other_tokens":0`)
+}
+
+func TestUsageBillDays(t *testing.T) {
+	f := &fakeProfileService{billDays: &wemini.UsageBillDaysView{
+		Today: "2026-12-25",
+		Days:  []wemini.UsageBillDayView{{Date: "2026-12-25", TotalTokens: 15}},
+	}}
+	r := testRouter(f, true)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/wemini/usage/bill/days", nil))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"today":"2026-12-25"`)
+	assert.Contains(t, w.Body.String(), `"days":[`)
+	assert.Contains(t, w.Body.String(), `"total_tokens":15`)
+	assert.Equal(t, uint64(10000), f.caller.TenantID)
+	assert.Equal(t, "openid-1", f.caller.ExternalID)
 }
 
 func TestUsageBillDefaultsToTodayAndRejectsBadDate(t *testing.T) {

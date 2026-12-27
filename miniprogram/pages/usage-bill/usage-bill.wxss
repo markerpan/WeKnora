@@ -3,7 +3,7 @@ page {
   overflow: hidden;
 }
 
-/* 整页固定一屏：表头与合计条不动，只有中间列表在红框区域内滚动 */
+/* 整页一屏，仅账单日期列表滚动 */
 .usage-bill-page {
   height: 100vh;
   display: flex;
@@ -15,85 +15,64 @@ page {
   overflow: hidden;
 }
 
-.bill-card {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: #ffffff;
-  border-radius: 24rpx;
-  overflow: hidden;
-}
-
 .bill-scroll {
   flex: 1;
   height: 0;
   min-height: 0;
 }
 
-.bill-head {
-  display: flex;
-  align-items: center;
-  padding: 26rpx 28rpx;
-  font-size: 26rpx;
-  color: #8b8b8b;
-  border-bottom: 1rpx solid #eef1f0;
-}
-
-.bill-row {
-  display: flex;
-  align-items: center;
-  padding: 30rpx 28rpx;
-  font-size: 30rpx;
-  color: #1f2937;
-}
-
-.bill-row + .bill-row {
-  border-top: 1rpx solid #eef1f0;
-}
-
-.bill-col-time {
-  flex: 1;
-  text-align: left;
-}
-
-.bill-col-tokens {
-  flex: 1;
-  text-align: right;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.bill-state {
-  padding: 72rpx 28rpx;
-  text-align: center;
-  font-size: 28rpx;
-  color: #9ca3af;
-}
-
-/* 合计条固定在页面底部，页面本身不滚动 */
-.bill-total {
-  flex-shrink: 0;
-  margin-top: 24rpx;
+/* 每天一张卡片：左侧日期，右侧当天总 Token */
+.day-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  box-sizing: border-box;
-  padding: 30rpx 28rpx;
+  padding: 36rpx 28rpx;
+  margin-bottom: 20rpx;
   background: #ffffff;
   border-radius: 24rpx;
-  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.06);
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.04);
 }
 
-.bill-total-label {
-  font-size: 30rpx;
+.day-card-hover {
+  background: #f7faf8;
+}
+
+.day-date {
+  font-size: 32rpx;
   color: #1f2937;
+  font-weight: 500;
+}
+
+.day-date-today {
+  color: #2BAD67;
   font-weight: 600;
 }
 
-.bill-total-value {
-  font-size: 36rpx;
-  color: #2BAD67;
+.day-right {
+  display: flex;
+  align-items: center;
+}
+
+.day-arrow {
+  margin-left: 12rpx;
+}
+
+.day-total {
+  font-size: 34rpx;
+  color: #1f2937;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.day-unit {
+  margin-left: 8rpx;
+  font-size: 22rpx;
+  color: #8b8b8b;
+}
+
+.bill-state {
+  padding: 120rpx 28rpx;
+  text-align: center;
+  font-size: 28rpx;
+  color: #9ca3af;
 }

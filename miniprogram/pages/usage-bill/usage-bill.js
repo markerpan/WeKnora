@@ -1,5 +1,5 @@
 const { applyNavTitle, getLocale, getMessages } = require("../../utils/i18n");
-const { getUsageBill, requireLogin } = require("../../utils/request");
+const { getUsageBillDays, requireLogin } = require("../../utils/request");
 
 // formatTokens 把 Token 数格式化为带千分位的字符串。
 function formatTokens(n) {
@@ -15,13 +15,10 @@ Page({
     loading: true,
     failed: false,
     empty: false,
-    rows: [],
-    totalText: "0",
+    days: [],
     // 文案
-    timeLabel: "",
-    tokensLabel: "",
-    totalLabel: "",
-    otherLabel: "",
+    todayLabel: "",
+    unitLabel: "",
     emptyText: "",
     failedText: ""
   },
@@ -30,10 +27,8 @@ Page({
     const locale = getLocale();
     const m = getMessages(locale);
     this.setData({
-      timeLabel: m.usageBillTime,
-      tokensLabel: m.usageBillTokens,
-      totalLabel: m.usageBillTotal,
-      otherLabel: m.usageBillOther,
+      todayLabel: m.usageBillToday,
+      unitLabel: m.usageBillUnit,
       emptyText: m.usageBillEmpty,
       failedText: m.usageBillLoadFailed
     });
@@ -48,36 +43,48 @@ Page({
     if (!requireLogin()) {
       return;
     }
-    this.loadBill();
+    this.loadDays();
   },
 
-  async loadBill() {
+  // loadDays 拉取全部历史账单日期（新到旧），每张卡片展示当天总 Token。
+  async loadDays() {
     this.setData({ loading: true, failed: false });
     try {
-      const resp = await getUsageBill();
+      const resp = await getUsageBillDays();
       const data = (resp && resp.data) || {};
-      const rounds = Array.isArray(data.rounds) ? data.rounds : [];
-      const rows = rounds.map((item, index) => ({
-        key: `round-${index}`,
-        time: item.time || "",
-        tokensText: formatTokens(item.tokens)
-      }));
-      const other = Number(data.other_tokens) || 0;
-      if (other > 0) {
-        rows.push({
-          key: "other",
-          time: this.data.otherLabel,
-          tokensText: formatTokens(other)
-        });
-      }
+      const today = data.today || "";
+      // 当天用量为 0 的日期（含今天）不展示，只保留有实际消耗的账单。
+      const list = (Array.isArray(data.days) ? data.days : []).filter(
+        (item) => Number(item && item.total_tokens) > 0
+      );
+      const days = list.map((item) => {
+        const date = item.date || "";
+        const isToday = Boolean(date) && date === today;
+        return {
+          date,
+          dateLabel: isToday ? this.data.todayLabel : date,
+          isToday,
+          tokensText: formatTokens(item.total_tokens)
+        };
+      });
       this.setData({
         loading: false,
-        empty: rows.length === 0,
-        rows,
-        totalText: formatTokens(data.total_tokens)
+        empty: days.length === 0,
+        days
       });
     } catch (error) {
-      this.setData({ loading: false, failed: true, empty: false, rows: [] });
+      this.setData({ loading: false, failed: true, empty: false, days: [] });
     }
+  },
+
+  // openDay 点击某天后再请求当天明细页。
+  openDay(event) {
+    const date = event.currentTarget.dataset.date;
+    if (!date) {
+      return;
+    }
+    wx.navigateTo({
+      url: `/pages/usage-bill-detail/usage-bill-detail?date=${encodeURIComponent(date)}`
+    });
   }
 });

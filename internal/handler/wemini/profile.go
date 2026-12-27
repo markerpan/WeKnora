@@ -25,6 +25,7 @@ type profileService interface {
 	AvatarFile(ctx context.Context, path string) (io.ReadCloser, string, error)
 	Usage(ctx context.Context, caller wemini.Caller, start, end string) (*wemini.UsageView, error)
 	UsageBill(ctx context.Context, caller wemini.Caller, date string) (*wemini.UsageBillView, error)
+	UsageBillDays(ctx context.Context, caller wemini.Caller) (*wemini.UsageBillDaysView, error)
 }
 
 // ProfileHandler serves the mini-program profile and usage endpoints under
@@ -239,6 +240,27 @@ func (h *ProfileHandler) UsageBill(c *gin.Context) {
 		return
 	}
 	view, err := h.svc.UsageBill(c.Request.Context(), cl, c.Query("date"))
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": view})
+}
+
+// UsageBillDays godoc
+// @Summary      获取当前小程序用户全部 Token 账单日期列表
+// @Description  返回有消耗的北京时间自然日（新到旧）及每天总 Token；today 为当前北京时间日期，供前端标记“今天”。点击某天后用 /wemini/usage/bill?date=YYYY-MM-DD 取明细。
+// @Tags         Wemini
+// @Produce      json
+// @Success      200  {object}  map[string]interface{}  "{success, data}"
+// @Security     Bearer
+// @Router       /wemini/usage/bill/days [get]
+func (h *ProfileHandler) UsageBillDays(c *gin.Context) {
+	cl, ok := caller(c)
+	if !ok {
+		return
+	}
+	view, err := h.svc.UsageBillDays(c.Request.Context(), cl)
 	if err != nil {
 		_ = c.Error(err)
 		return
