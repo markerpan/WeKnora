@@ -640,7 +640,6 @@ services:
     security_opt: [no-new-privileges:true]
     volumes:
       - docreader-auth:/run/docreader-auth
-      - ./docreader/init_token.py:/app/docreader/init_token.py:ro   # 临时：旧镜像缺此文件，挂入补全
 
   # OpenDataLoader hybrid backend (optional). Default --no-ocr (no EasyOCR/libGL).
   # Local build only — not published to Docker Hub; use --profile odl-hybrid --build.
