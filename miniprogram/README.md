@@ -41,7 +41,7 @@ The production flow uses the existing WeKnora authentication API:
 - `POST /api/v1/auth/login`
 - `POST /api/v1/auth/refresh`
 
-The access token is stored in `elara_auth` and sent as:
+The access token is stored in `weknora_auth` and sent as:
 
 ```http
 Authorization: Bearer <token>

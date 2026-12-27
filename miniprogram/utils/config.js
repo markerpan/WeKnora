@@ -1,13 +1,13 @@
 // BFF 服务地址。正式发布前替换为小程序可访问的 HTTPS 域名，例如：
-// const PRODUCTION_BASE_URL = "https://elara.example.com";
+// const PRODUCTION_BASE_URL = "https://weknora.example.com";
 // 内网联调期间指向本机 BFF 容器（宿主机 IP + 8090 端口）。
 const PRODUCTION_BASE_URL = "http://192.168.0.105:8090";
 
-const STORAGE_KEY = "elara_settings";
-const AUTH_STORAGE_KEY = "elara_auth";
+const STORAGE_KEY = "weknora_settings";
+const AUTH_STORAGE_KEY = "weknora_auth";
 // 用户主动退出标记：与票据分开存，clearAuth 不会清掉它，
 // 用于阻止静默登录把“已退出”状态又写回登录态。
-const LOGGED_OUT_KEY = "elara_logged_out";
+const LOGGED_OUT_KEY = "weknora_logged_out";
 
 function normalizeBaseUrl(baseUrl) {
   if (!baseUrl || typeof baseUrl !== "string") {

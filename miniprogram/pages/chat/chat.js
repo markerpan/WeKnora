@@ -58,7 +58,7 @@ function buildViewModel() {
     questionLabel: messages.question,
     questionPlaceholder: messages.questionPlaceholder,
     questionPlaceholderActive: messages.questionPlaceholderActive,
-    askText: messages.askElara,
+    askText: messages.askWeKnora,
     answerLabel: messages.answer,
     historyText: messages.historyText,
     historyEntry: messages.historyEntry,

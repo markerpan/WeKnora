@@ -1,4 +1,5 @@
 const { ensureLogin } = require("./utils/request");
+const { STORAGE_KEY } = require("./utils/config");
 
 App({
   // 隐私授权回调：由 wx.onNeedPrivacyAuthorization 注入，页面弹窗同意/拒绝后调用
@@ -7,9 +8,9 @@ App({
   showPrivacyModalCallback: null,
 
   onLaunch() {
-    const settings = wx.getStorageSync("elara_settings");
+    const settings = wx.getStorageSync(STORAGE_KEY);
     if (!settings) {
-      wx.setStorageSync("elara_settings", {
+      wx.setStorageSync(STORAGE_KEY, {
         selectedKnowledgeBaseId: "",
         locale: "zh"
       });
