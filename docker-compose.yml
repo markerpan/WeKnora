@@ -463,6 +463,9 @@ services:
     networks:
       - WeKnora-network
     restart: unless-stopped
+    profiles:
+      - bff
+      - full
 
   # Sandbox 镜像：仅用于 build/pull，非常驻。Docker 沙箱默认关闭，需
   # WEKNORA_SANDBOX_DOCKER_ENABLED=true 并挂载 docker.sock 后，app 才会按会话创建容器。
