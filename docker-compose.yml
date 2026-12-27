@@ -44,6 +44,7 @@ services:
         - WITH_ANYDOC=${WITH_ANYDOC:-1}
         - NPM_REGISTRY=${NPM_REGISTRY:-}
         - RUSTUP_DIST_SERVER=${RUSTUP_DIST_SERVER:-}
+        - GOPROXY_ARG=${GOPROXY_ARG:-}
         # Build metadata shown on the system-info page. start_all.sh injects
         # these from git and the VERSION file; with a plain `docker compose
         # build` leave them unset (version falls back to the VERSION file,
@@ -440,6 +441,7 @@ services:
   # BFF 中间服务：小程序经此服务换 openid、签外部用户 Token 并代理 SSE 到 app。
   # 服务端密钥（空间 API Key / HMAC 密钥 / 微信 AppSecret）只存在本服务环境变量。
   bff:
+    image: wechatopenai/weknora-bff:${WEKNORA_VERSION:-latest}
     build:
       context: .
       dockerfile: docker/Dockerfile.bff
